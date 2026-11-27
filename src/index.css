@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #f8f6f1;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f0ece2;
+  --bg-subtle: #e7e1d4;
+  --ink-primary: #12141a;
+  --ink-secondary: #4a4d57;
+  --ink-muted: #6c707a;
+  --border-subtle: rgba(18, 20, 26, 0.11);
+  --border-brass: rgba(184, 137, 64, 0.35);
+  --brass: #b88940;
+  --brass-hover: #9f732e;
+  --oxford: #1e3a5f;
+  --emerald: #15803d;
+}
+
+.dark {
+  --bg-canvas: #0c0d10;
+  --bg-surface: #13151b;
+  --bg-elevated: #191c24;
+  --bg-subtle: #20242f;
+  --ink-primary: #f2efe8;
+  --ink-secondary: #aba69b;
+  --ink-muted: #7c7970;
+  --border-subtle: rgba(242, 239, 232, 0.09);
+  --border-brass: rgba(184, 137, 64, 0.32);
+  --brass: #b88940;
+  --brass-hover: #cfa157;
+  --oxford: #1e3a5f;
+  --emerald: #15803d;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overflow-x: clip;
+    margin: 0;
+  }
+}
+
+.font-editorial {
+  font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+}
+
+.font-mono-legal {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Archival parchment paper styling for formal contract preview */
+.contract-paper {
+  background-color: #fbf9f4;
+  color: #16181f;
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(184, 137, 64, 0.25);
+}
+
+/* Formal A4 Print Stylesheet */
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm 16mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    display: block !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .print-article-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
