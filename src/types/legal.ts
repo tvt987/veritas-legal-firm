@@ -222,3 +222,89 @@ export interface ConsultationBooking {
   retainerAmountVnd: number;
   matterSummary: string;
 }
+
+export type RedlineClauseId =
+  | 'limitation-of-liability'
+  | 'decree-13-cross-border'
+  | 'ip-ownership-work-for-hire'
+  | 'termination-convenience-cure'
+  | 'governing-law-viac';
+
+export type RedlinePosture =
+  | 'vendor-standard'
+  | 'balanced-commercial'
+  | 'client-protective';
+
+export type DiffTokenType = 'equal' | 'delete' | 'insert';
+
+export interface DiffToken {
+  type: DiffTokenType;
+  value: string;
+}
+
+export interface RedlineDiffStats {
+  originalWordCount: number;
+  revisedWordCount: number;
+  equalWords: number;
+  deletedWords: number;
+  insertedWords: number;
+  changeRatio: number;
+}
+
+export type StatutoryFlagCode =
+  | 'UNCAPPED_LIABILITY'
+  | 'SUBMARKET_CAP'
+  | 'MISSING_72H_BREACH_WINDOW'
+  | 'MISSING_CROSS_BORDER_TIA'
+  | 'MISSING_DPIA_GOVERNANCE'
+  | 'UNILATERAL_IP_ASSIGNMENT'
+  | 'NO_CURE_PERIOD'
+  | 'ASYMMETRIC_VENUE';
+
+export interface StatutoryRiskFlag {
+  code: StatutoryFlagCode;
+  label: string;
+  severity: 'critical' | 'high' | 'medium';
+  title: BilingualText;
+  detail: BilingualText;
+  statute: string;
+  penaltyPoints: number;
+}
+
+export interface Decree13Citation {
+  article: string;
+  statute: string;
+  topic: BilingualText;
+  status: 'addressed' | 'missing' | 'partial';
+  guidance: BilingualText;
+}
+
+export interface RedlineClauseTemplate {
+  id: RedlineClauseId;
+  code: string;
+  title: BilingualText;
+  category: BilingualText;
+  statutoryFocus: string;
+  postures: Record<RedlinePosture, string>;
+  keyNegotiationPoints: BilingualText[];
+}
+
+export interface ClauseRiskAssessment {
+  exposureScore: number;
+  exposureLevel: 'low' | 'moderate' | 'high' | 'critical';
+  flags: StatutoryRiskFlag[];
+  citations: Decree13Citation[];
+}
+
+export interface RedlineComparisonResult {
+  clauseId: RedlineClauseId;
+  posture: RedlinePosture;
+  baselineText: string;
+  proposedText: string;
+  tokens: DiffToken[];
+  stats: RedlineDiffStats;
+  baselineRisk: ClauseRiskAssessment;
+  proposedRisk: ClauseRiskAssessment;
+  riskDelta: number;
+  resolvedFlagCodes: StatutoryFlagCode[];
+}

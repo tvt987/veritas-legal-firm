@@ -5,3 +5,7 @@ dist-ssr
 .DS_Store
 Thumbs.db
 coverage
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

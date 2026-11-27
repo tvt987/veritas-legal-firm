@@ -73,6 +73,11 @@ export function Footer({ locale }: FooterProps) {
                 </a>
               </li>
               <li>
+                <a href="#redline-studio" className="hover:text-[#b88940]">
+                  {locale === 'vi' ? 'Đối Chiếu Redline & Nghị Định 13' : 'Contract Redline Diff & Decree 13'}
+                </a>
+              </li>
+              <li>
                 <a href="#practice-retainer" className="hover:text-[#b88940]">
                   {locale === 'vi' ? 'Dự Toán Phí & Gói Pháp Chế' : 'Corporate Retainer Estimator'}
                 </a>

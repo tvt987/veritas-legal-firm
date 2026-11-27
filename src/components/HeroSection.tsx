@@ -99,6 +99,14 @@ export function HeroSection({ locale, activeTemplate, riskReport }: HeroSectionP
                 <ArrowRightIcon className="h-4 w-4" />
               </a>
               <a
+                href="#redline-studio"
+                className="inline-flex items-center gap-2 rounded bg-[#1e3a5f] px-5 py-3 text-sm font-semibold text-[#faf8f3] shadow-sm transition-colors hover:bg-[#7f1d2d]"
+              >
+                <span>
+                  {locale === 'vi' ? 'Đối Chiếu Redline & NĐ 13' : 'Redline Diff & Decree 13'}
+                </span>
+              </a>
+              <a
                 href="#practice-retainer"
                 className="inline-flex items-center gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[#b88940] hover:text-[#b88940]"
               >

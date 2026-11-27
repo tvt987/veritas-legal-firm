@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type {
   ClauseId,
   ConfidentialityTier,
@@ -32,12 +32,58 @@ import {
 } from './engines/retainer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
-import { ContractStudioSection } from './components/ContractStudioSection';
-import { PracticeAndRetainerSection } from './components/PracticeAndRetainerSection';
-import { PartnersSection } from './components/PartnersSection';
-import { ConsultationSection } from './components/ConsultationSection';
-import { SavedDraftsDrawer } from './components/SavedDraftsDrawer';
 import { Footer } from './components/Footer';
+
+const ContractStudioSection = lazy(() =>
+  import('./components/ContractStudioSection').then((m) => ({
+    default: m.ContractStudioSection,
+  }))
+);
+
+const ContractRedlineStudio = lazy(() => import('./components/ContractRedlineStudio'));
+
+const PracticeAndRetainerSection = lazy(() =>
+  import('./components/PracticeAndRetainerSection').then((m) => ({
+    default: m.PracticeAndRetainerSection,
+  }))
+);
+
+const PartnersSection = lazy(() =>
+  import('./components/PartnersSection').then((m) => ({
+    default: m.PartnersSection,
+  }))
+);
+
+const ConsultationSection = lazy(() =>
+  import('./components/ConsultationSection').then((m) => ({
+    default: m.ConsultationSection,
+  }))
+);
+
+const SavedDraftsDrawer = lazy(() =>
+  import('./components/SavedDraftsDrawer').then((m) => ({
+    default: m.SavedDraftsDrawer,
+  }))
+);
+
+function SectionLoadingShell({ label }: { label: string }) {
+  return (
+    <div
+      className="no-print border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-14"
+      aria-busy="true"
+    >
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+          <div className="font-mono-legal text-[11px] uppercase tracking-[0.18em] text-[var(--ink-muted)]">
+            {label}
+          </div>
+          <div className="mt-4 h-4 w-56 rounded bg-[var(--bg-elevated)]" />
+          <div className="mt-3 h-28 w-full rounded bg-[var(--bg-elevated)]/70" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function triggerTextFileDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
@@ -54,7 +100,7 @@ function triggerTextFileDownload(filename: string, content: string, mimeType: st
 export default function App() {
   const [locale, setLocale] = useState<Locale>('vi');
   const [currency, setCurrency] = useState<Currency>('VND');
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [theme, setTheme] = useState<ThemeMode>('light');
 
   // Contract Studio state
   const [contractConfig, setContractConfig] = useState<ContractDraftConfig>(() =>
@@ -153,7 +199,6 @@ export default function App() {
       }));
       return;
     }
-    // Stress-test mode: remove critical IP, Liability Cap & Milestone Escrow to highlight risk engine
     setContractConfig((prev) => ({
       ...prev,
       enabledClauses: ['force_majeure', 'non_solicitation'],
@@ -200,6 +245,16 @@ export default function App() {
         ? `Đã xuất bản nháp song ngữ ${slug}`
         : `Exported bilingual legal draft ${slug}`
     );
+  };
+
+  const handleExportRedlineMemo = (
+    filename: string,
+    content: string,
+    mimeType: string,
+    toastText: string
+  ) => {
+    triggerTextFileDownload(filename, content, mimeType);
+    showToast(toastText);
   };
 
   const handlePrintPdf = () => {
@@ -298,73 +353,89 @@ export default function App() {
           riskReport={riskReport}
         />
 
-        <ContractStudioSection
-          locale={locale}
-          currency={currency}
-          config={contractConfig}
-          riskReport={riskReport}
-          onChangeTemplate={handleChangeTemplate}
-          onUpdateConfig={handleUpdateContractConfig}
-          onToggleClause={handleToggleClause}
-          onApplyPreset={handleApplyPreset}
-          onSaveDraft={handleSaveDraft}
-          onDownloadMarkdown={() => handleDownloadMarkdown(contractConfig)}
-          onPrintPdf={handlePrintPdf}
-        />
+        <Suspense fallback={<SectionLoadingShell label="Loading Bilingual Contract Studio..." />}>
+          <ContractStudioSection
+            locale={locale}
+            currency={currency}
+            config={contractConfig}
+            riskReport={riskReport}
+            onChangeTemplate={handleChangeTemplate}
+            onUpdateConfig={handleUpdateContractConfig}
+            onToggleClause={handleToggleClause}
+            onApplyPreset={handleApplyPreset}
+            onSaveDraft={handleSaveDraft}
+            onDownloadMarkdown={() => handleDownloadMarkdown(contractConfig)}
+            onPrintPdf={handlePrintPdf}
+          />
+        </Suspense>
 
-        <PracticeAndRetainerSection
-          locale={locale}
-          currency={currency}
-          input={retainerInput}
-          estimate={retainerEstimate}
-          onUpdateInput={handleUpdateRetainerInput}
-          onToggleDeliverable={handleToggleDeliverable}
-          onProceedToConsultation={handleProceedToConsultation}
-        />
+        <Suspense fallback={<SectionLoadingShell label="Loading Contract Redline Diff Studio..." />}>
+          <ContractRedlineStudio locale={locale} onExportMemo={handleExportRedlineMemo} />
+        </Suspense>
 
-        <PartnersSection
-          locale={locale}
-          selectedPartnerId={consultPartnerId}
-          onSelectPartnerForConsult={handleSelectPartnerForConsult}
-        />
+        <Suspense fallback={<SectionLoadingShell label="Loading Practice Desks & Fee Estimator..." />}>
+          <PracticeAndRetainerSection
+            locale={locale}
+            currency={currency}
+            input={retainerInput}
+            estimate={retainerEstimate}
+            onUpdateInput={handleUpdateRetainerInput}
+            onToggleDeliverable={handleToggleDeliverable}
+            onProceedToConsultation={handleProceedToConsultation}
+          />
+        </Suspense>
 
-        <ConsultationSection
-          locale={locale}
-          currency={currency}
-          selectedPartnerId={consultPartnerId}
-          selectedPracticeId={consultPracticeId}
-          retainerAmountVnd={retainerEstimate.retainerDeposit30Vnd}
-          lockedBookings={lockedBookings}
-          latestBooking={latestBooking}
-          onChangePartner={setConsultPartnerId}
-          onChangePractice={(pid) => {
-            setConsultPracticeId(pid);
-            setRetainerInput((prev) => ({ ...prev, practiceAreaId: pid }));
-          }}
-          onLockConsultation={handleLockConsultation}
-          onDownloadIcs={handleDownloadIcs}
-        />
+        <Suspense fallback={<SectionLoadingShell label="Loading Senior Partner Directory..." />}>
+          <PartnersSection
+            locale={locale}
+            selectedPartnerId={consultPartnerId}
+            onSelectPartnerForConsult={handleSelectPartnerForConsult}
+          />
+        </Suspense>
+
+        <Suspense fallback={<SectionLoadingShell label="Loading Confidential Consultation Locker..." />}>
+          <ConsultationSection
+            locale={locale}
+            currency={currency}
+            selectedPartnerId={consultPartnerId}
+            selectedPracticeId={consultPracticeId}
+            retainerAmountVnd={retainerEstimate.retainerDeposit30Vnd}
+            lockedBookings={lockedBookings}
+            latestBooking={latestBooking}
+            onChangePartner={setConsultPartnerId}
+            onChangePractice={(pid) => {
+              setConsultPracticeId(pid);
+              setRetainerInput((prev) => ({ ...prev, practiceAreaId: pid }));
+            }}
+            onLockConsultation={handleLockConsultation}
+            onDownloadIcs={handleDownloadIcs}
+          />
+        </Suspense>
       </main>
 
       <Footer locale={locale} />
 
-      <SavedDraftsDrawer
-        open={vaultOpen}
-        onClose={() => setVaultOpen(false)}
-        locale={locale}
-        currency={currency}
-        drafts={savedDrafts}
-        onLoadDraft={handleLoadDraft}
-        onDeleteDraft={handleDeleteDraft}
-        onExportDraftMarkdown={(draft) => handleDownloadMarkdown(draft.config)}
-      />
+      {vaultOpen && (
+        <Suspense fallback={null}>
+          <SavedDraftsDrawer
+            open={vaultOpen}
+            onClose={() => setVaultOpen(false)}
+            locale={locale}
+            currency={currency}
+            drafts={savedDrafts}
+            onLoadDraft={handleLoadDraft}
+            onDeleteDraft={handleDeleteDraft}
+            onExportDraftMarkdown={(draft) => handleDownloadMarkdown(draft.config)}
+          />
+        </Suspense>
+      )}
 
       {/* Non-intrusive Executive Toast Notification */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="no-print fixed bottom-5 right-5 z-50 max-w-sm rounded-md border border-[#b88940] bg-[#13151b] px-4 py-3 text-xs font-medium text-[#f2efe8] shadow-2xl"
+          className="no-print fixed bottom-5 right-5 z-50 max-w-sm rounded-md border border-[#b88940] bg-[#1e3a5f] px-4 py-3 text-xs font-medium text-[#faf8f3] shadow-2xl"
         >
           {toastMessage}
         </div>

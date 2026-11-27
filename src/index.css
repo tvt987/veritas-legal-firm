@@ -3,19 +3,22 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #f8f6f1;
+  --bg-canvas: #faf8f3;
   --bg-surface: #ffffff;
-  --bg-elevated: #f0ece2;
-  --bg-subtle: #e7e1d4;
-  --ink-primary: #12141a;
-  --ink-secondary: #4a4d57;
-  --ink-muted: #6c707a;
-  --border-subtle: rgba(18, 20, 26, 0.11);
-  --border-brass: rgba(184, 137, 64, 0.35);
+  --bg-elevated: #f3efe4;
+  --bg-subtle: #e8e1d1;
+  --ink-primary: #141a24;
+  --ink-secondary: #434b59;
+  --ink-muted: #666e7d;
+  --border-subtle: rgba(20, 26, 36, 0.12);
+  --border-brass: rgba(184, 137, 64, 0.38);
   --brass: #b88940;
   --brass-hover: #9f732e;
   --oxford: #1e3a5f;
+  --burgundy: #7f1d2d;
+  --burgundy-soft: rgba(127, 29, 45, 0.1);
   --emerald: #15803d;
+  --emerald-soft: rgba(21, 128, 61, 0.11);
 }
 
 .dark {
@@ -31,7 +34,10 @@
   --brass: #b88940;
   --brass-hover: #cfa157;
   --oxford: #1e3a5f;
+  --burgundy: #f43f5e;
+  --burgundy-soft: rgba(244, 63, 94, 0.16);
   --emerald: #15803d;
+  --emerald-soft: rgba(34, 197, 94, 0.14);
 }
 
 @layer base {

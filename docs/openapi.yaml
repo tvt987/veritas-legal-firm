@@ -1,0 +1,634 @@
+openapi: 3.1.0
+info:
+  title: Veritas Legal Studio v2.0 API
+  version: 2.0.0
+  summary: Vietnam Decree 13/2023/ND-CP PDPD Compliance, LCS Contract Redline Diff & Idempotent Partner Booking API
+  description: |
+    Deterministic LegalTech backend powering **Veritas Legal Studio v2.0** (Ho Chi Minh City & Singapore Chambers).
+    Provides:
+    - Vietnam **Decree 13/2023/ND-CP** Personal Data Protection (PDPD) audit scoring & 60-day MPS A05 statutory deadlines
+    - Word-level **LCS Contract Clause Redline Diff** with statutory risk exposure scoring (`0–100`) and warning detection
+    - **Idempotent Partner Consultation & Legal Conflict-of-Interest Booking** enforced under Vietnam Law on Lawyers Art. 9.1(a)
+  contact:
+    name: Veritas Chambers Engineering (TVT Studio)
+    url: https://github.com/tvt987/veritas-legal-firm
+servers:
+  - url: http://localhost:8000
+    description: Local FastAPI Uvicorn server
+  - url: http://localhost:8080
+    description: Docker Compose Nginx reverse-proxy gateway
+tags:
+  - name: System
+    description: Health and operational telemetry
+  - name: Contract Redline
+    description: Commercial contract clause templates and deterministic LCS word-level redline diffing
+  - name: Decree 13 PDPD Compliance
+    description: Vietnam Decree 13/2023/ND-CP Personal Data Protection statutory compliance assessment
+  - name: Partner Consultations
+    description: Idempotent confidential consultation slot locker with opposing-party conflict checks
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Service liveness and Decree 13 compliance metadata
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /api/v1/clauses/templates:
+    get:
+      tags: [Contract Redline]
+      summary: List the 5 high-stakes commercial contract clause templates and risk metadata
+      operationId: listClauseTemplates
+      responses:
+        '200':
+          description: Five commercial clauses across Vendor-Standard, Balanced Commercial, and Client-Protective postures
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClauseTemplatesResponse'
+
+  /api/v1/pdpd/audit:
+    post:
+      tags: [Decree 13 PDPD Compliance]
+      summary: Run deterministic Vietnam Decree 13/2023/ND-CP PDPD compliance assessment
+      operationId: runPdpdAudit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PdpdAuditRequest'
+      responses:
+        '200':
+          description: Weighted Decree 13 compliance score, statutory deadlines, article checks, and remediation checklist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PdpdAuditResponse'
+        '422':
+          description: Request payload validation failure
+
+  /api/v1/contracts/redline-diff:
+    post:
+      tags: [Contract Redline]
+      summary: Compute deterministic word-level LCS redline tokens, risk exposure delta, and Decree 13 citations
+      operationId: computeContractRedline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedlineDiffRequest'
+      responses:
+        '200':
+          description: Structured word-level diff tokens, risk score delta, resolved warnings, and statutory citations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedlineDiffResponse'
+        '422':
+          description: Blank or oversized clause text validation error
+
+  /api/v1/consultations/book:
+    post:
+      tags: [Partner Consultations]
+      summary: Book a conflict-checked partner consultation window with strict idempotency
+      operationId: bookPartnerConsultation
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Client-generated unique idempotency key (minimum 8 characters)
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+            example: veritas-booking-20261208-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultationBookRequest'
+      responses:
+        '201':
+          description: New consultation slot locked and conflict check cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsultationBookResponse'
+        '200':
+          description: Idempotent replay for identical Idempotency-Key and payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsultationBookResponse'
+        '409':
+          description: Opposing-party conflict of interest, duplicate locked slot, or Idempotency-Key payload mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictErrorResponse'
+        '422':
+          description: Missing Idempotency-Key header or invalid booking field
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version, python_version, decree_reference]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+          example: veritas-legal-api
+        version:
+          type: string
+          example: 2.0.0
+        python_version:
+          type: string
+          example: 3.12.10
+        decree_reference:
+          type: string
+          example: Decree 13/2023/ND-CP (Vietnam Personal Data Protection Decree)
+
+    ClauseTemplatePostures:
+      type: object
+      required: [vendor_standard, balanced_commercial, client_protective]
+      properties:
+        vendor_standard:
+          type: string
+        balanced_commercial:
+          type: string
+        client_protective:
+          type: string
+
+    ClauseTemplateMetadata:
+      type: object
+      required:
+        - vendor_exposure_score
+        - balanced_exposure_score
+        - client_protective_exposure_score
+        - risk_reduction_potential
+      properties:
+        vendor_exposure_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        balanced_exposure_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        client_protective_exposure_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        risk_reduction_potential:
+          type: integer
+
+    ClauseTemplateItem:
+      type: object
+      required: [id, code, title, category, statutory_focus, postures, risk_metadata]
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        title:
+          type: string
+        category:
+          type: string
+        statutory_focus:
+          type: string
+        postures:
+          $ref: '#/components/schemas/ClauseTemplatePostures'
+        risk_metadata:
+          $ref: '#/components/schemas/ClauseTemplateMetadata'
+
+    ClauseTemplatesResponse:
+      type: object
+      required: [count, decree_reference, templates]
+      properties:
+        count:
+          type: integer
+          example: 5
+        decree_reference:
+          type: string
+        templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClauseTemplateItem'
+
+    PdpdAuditRequest:
+      type: object
+      required: [organization_name]
+      properties:
+        organization_name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        role:
+          type: string
+          enum: [controller, processor, controller_and_processor]
+          default: controller_and_processor
+        processes_sensitive_data:
+          type: boolean
+          default: false
+        sensitive_data_categories:
+          type: array
+          items:
+            type: string
+        cross_border_transfer:
+          type: boolean
+          default: false
+        destination_countries:
+          type: array
+          items:
+            type: string
+        data_subject_count:
+          type: integer
+          minimum: 0
+          maximum: 500000000
+          default: 1000
+        has_dpia_dossier:
+          type: boolean
+          default: false
+        has_tia_dossier:
+          type: boolean
+          default: false
+        breach_notification_sla_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          default: 72
+        has_dpo_appointed:
+          type: boolean
+          default: false
+        has_granular_consent:
+          type: boolean
+          default: true
+        has_encryption_at_rest:
+          type: boolean
+          default: true
+        processing_start_date:
+          type: string
+          format: date
+          example: '2026-11-01'
+
+    PdpdArticleCheck:
+      type: object
+      required: [article, title, status, weight, earned, citation]
+      properties:
+        article:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum: [pass, warn, fail]
+        weight:
+          type: integer
+        earned:
+          type: integer
+        citation:
+          type: string
+
+    PdpdRemediationItem:
+      type: object
+      required: [priority, article, action, owner]
+      properties:
+        priority:
+          type: string
+          enum: [critical, high, medium]
+        article:
+          type: string
+        action:
+          type: string
+        owner:
+          type: string
+        statutory_deadline:
+          type: [string, 'null']
+
+    PdpdStatutoryDeadlines:
+      type: object
+      required:
+        - dpia_filing_deadline
+        - breach_notification_limit_hours
+        - breach_sla_compliant
+        - mps_authority
+      properties:
+        dpia_filing_deadline:
+          type: string
+          format: date
+        tia_filing_deadline:
+          type: [string, 'null']
+          format: date
+        breach_notification_limit_hours:
+          type: integer
+          example: 72
+        breach_sla_compliant:
+          type: boolean
+        mps_authority:
+          type: string
+
+    PdpdAuditResponse:
+      type: object
+      required:
+        - organization_name
+        - role
+        - decree_reference
+        - compliance_score
+        - risk_tier
+        - sensitive_data_flagged
+        - cross_border_flagged
+        - statutory_deadlines
+        - article_checks
+        - remediation_checklist
+      properties:
+        organization_name:
+          type: string
+        role:
+          type: string
+        decree_reference:
+          type: string
+        compliance_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        risk_tier:
+          type: string
+          enum: [compliant, remediation_required, high_regulatory_exposure]
+        sensitive_data_flagged:
+          type: boolean
+        cross_border_flagged:
+          type: boolean
+        statutory_deadlines:
+          $ref: '#/components/schemas/PdpdStatutoryDeadlines'
+        article_checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PdpdArticleCheck'
+        remediation_checklist:
+          type: array
+          items:
+            $ref: '#/components/schemas/PdpdRemediationItem'
+
+    RedlineDiffRequest:
+      type: object
+      required: [original_text, revised_text]
+      properties:
+        clause_id:
+          type: [string, 'null']
+          example: decree-13-cross-border
+        original_text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        revised_text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+
+    DiffTokenModel:
+      type: object
+      required: [type, value]
+      properties:
+        type:
+          type: string
+          enum: [equal, delete, insert]
+        value:
+          type: string
+
+    DiffStatsModel:
+      type: object
+      required:
+        - original_word_count
+        - revised_word_count
+        - equal_words
+        - deleted_words
+        - inserted_words
+        - change_ratio
+      properties:
+        original_word_count:
+          type: integer
+        revised_word_count:
+          type: integer
+        equal_words:
+          type: integer
+        deleted_words:
+          type: integer
+        inserted_words:
+          type: integer
+        change_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    StatutoryWarningFlag:
+      type: object
+      required: [code, label, severity, statute, detail, penalty_points]
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        severity:
+          type: string
+          enum: [critical, high, medium]
+        statute:
+          type: string
+        detail:
+          type: string
+        penalty_points:
+          type: integer
+
+    Decree13CitationModel:
+      type: object
+      required: [article, statute, topic, status, guidance]
+      properties:
+        article:
+          type: string
+        statute:
+          type: string
+        topic:
+          type: string
+        status:
+          type: string
+          enum: [addressed, partial, missing]
+        guidance:
+          type: string
+
+    RedlineDiffResponse:
+      type: object
+      required:
+        - tokens
+        - stats
+        - original_risk_score
+        - revised_risk_score
+        - risk_delta
+        - original_warnings
+        - revised_warnings
+        - resolved_warnings
+        - decree_13_citations
+        - summary
+      properties:
+        clause_id:
+          type: [string, 'null']
+        tokens:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiffTokenModel'
+        stats:
+          $ref: '#/components/schemas/DiffStatsModel'
+        original_risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        revised_risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        risk_delta:
+          type: integer
+        original_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatutoryWarningFlag'
+        revised_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatutoryWarningFlag'
+        resolved_warnings:
+          type: array
+          items:
+            type: string
+        decree_13_citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Decree13CitationModel'
+        summary:
+          type: string
+
+    ConsultationBookRequest:
+      type: object
+      required:
+        - partner_id
+        - practice_area_id
+        - date_iso
+        - time_slot
+        - client_name
+        - client_email
+        - organization
+      properties:
+        partner_id:
+          type: string
+          enum: [partner-quan, partner-vy, partner-khang, partner-linh]
+        practice_area_id:
+          type: string
+          enum: [ma-due-diligence, tech-ip, labor-compliance, cross-border-tax]
+        date_iso:
+          type: string
+          format: date
+        time_slot:
+          type: string
+          enum: ['09:00', '10:30', '14:00', '15:30', '17:00']
+        client_name:
+          type: string
+          minLength: 2
+        client_email:
+          type: string
+          format: email
+        organization:
+          type: string
+          minLength: 2
+        opposing_party:
+          type: [string, 'null']
+        confidentiality:
+          type: string
+          enum: [standard-privilege, board-sensitive]
+          default: standard-privilege
+        matter_summary:
+          type: string
+          default: ''
+
+    ConsultationBookResponse:
+      type: object
+      required:
+        - matter_code
+        - idempotency_key
+        - idempotent_replay
+        - conflict_check_status
+        - slot_key
+        - partner_id
+        - partner_name
+        - practice_area_id
+        - date_iso
+        - time_slot
+        - client_name
+        - client_email
+        - organization
+        - confidentiality
+        - booked_at_iso
+      properties:
+        matter_code:
+          type: string
+          example: VRT-2026-4812
+        idempotency_key:
+          type: string
+        idempotent_replay:
+          type: boolean
+        conflict_check_status:
+          type: string
+          enum: [CLEARED]
+        slot_key:
+          type: string
+        partner_id:
+          type: string
+        partner_name:
+          type: string
+        practice_area_id:
+          type: string
+        date_iso:
+          type: string
+          format: date
+        time_slot:
+          type: string
+        client_name:
+          type: string
+        client_email:
+          type: string
+        organization:
+          type: string
+        opposing_party:
+          type: [string, 'null']
+        confidentiality:
+          type: string
+        booked_at_iso:
+          type: string
+          format: date-time
+
+    ConflictErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: object
+          properties:
+            code:
+              type: string
+              enum:
+                - CONFLICT_OF_INTEREST
+                - SLOT_ALREADY_LOCKED
+                - IDEMPOTENCY_KEY_PAYLOAD_MISMATCH
+            message:
+              type: string
+            statute:
+              type: string

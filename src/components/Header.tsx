@@ -34,6 +34,7 @@ export function Header({
 
   const navItems = [
     { href: '#contract-studio', label: locale === 'vi' ? 'Contract Studio' : 'Contract Studio' },
+    { href: '#redline-studio', label: locale === 'vi' ? 'Redline Diff' : 'Redline Diff' },
     { href: '#practice-retainer', label: locale === 'vi' ? 'Lĩnh Vực & Phí' : 'Practice & Fees' },
     { href: '#partners', label: locale === 'vi' ? 'Luật Sư' : 'Partners' },
     { href: '#consultation', label: locale === 'vi' ? 'Tư Vấn' : 'Consultation' },
