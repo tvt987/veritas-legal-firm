@@ -36,7 +36,7 @@ def test_health_endpoint_returns_ok_and_metadata(client: TestClient) -> None:
     body = res.json()
     assert body["status"] == "ok"
     assert body["service"] == "veritas-legal-api"
-    assert body["version"] == "2.0.0"
+    assert body["version"] == "3.0.0"
     assert "13/2023/ND-CP" in body["decree_reference"]
 
 
@@ -621,3 +621,304 @@ def test_consultation_booking_rejects_invalid_email_and_slot_with_422(client: Te
         json=_sample_booking_payload(time_slot="23:45"),
     )
     assert bad_slot.status_code == 422
+
+
+# ===========================================================================
+# 6. Corporate M&A Cap-Table Dilution & Liquidation Waterfall (12 tests)
+# ===========================================================================
+
+
+def _sample_cap_table_payload(**overrides: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "safe_investment_usd": 1_500_000,
+        "safe_valuation_cap_usd": 10_000_000,
+        "safe_discount_pct": 20.0,
+        "series_a_investment_usd": 8_000_000,
+        "series_a_pre_money_usd": 32_000_000,
+        "esop_pool_refresh_pct": 12.0,
+        "liquidation_preference": "1x-non-participating",
+        "exit_valuation_usd": 50_000_000,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_cap_table_default_deal_cap_wins_and_sums_to_100_percent(client: TestClient) -> None:
+    res = client.post("/api/v1/corporate/cap-table-waterfall", json=_sample_cap_table_payload())
+    assert res.status_code == 200
+    body = res.json()
+
+    assert body["ownership_sum_pct"] == 100.0
+    assert body["conversion"]["mechanism"] == "valuation-cap"
+    assert body["conversion"]["conversion_price_per_share_usd"] == min(
+        body["conversion"]["cap_price_per_share_usd"],
+        body["conversion"]["discount_price_per_share_usd"],
+    )
+    assert body["conversion"]["cap_price_per_share_usd"] == pytest.approx(0.85, abs=0.001)
+    assert body["conversion"]["series_a_price_per_share_usd"] == pytest.approx(2.312, abs=0.001)
+    assert body["conversion"]["series_a_post_money_usd"] == 40_000_000
+
+    pct_by_id = {row["id"]: row["ownership_pct"] for row in body["cap_table"]}
+    assert pct_by_id["founders"] == 57.8
+    assert pct_by_id["safe-angels"] == 10.2
+    assert pct_by_id["series-a"] == 20.0
+    assert pct_by_id["esop-pool"] == 12.0
+
+
+def test_cap_table_discount_wins_when_discount_price_beats_valuation_cap(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            safe_investment_usd=2_000_000,
+            safe_valuation_cap_usd=20_000_000,
+            safe_discount_pct=20.0,
+            series_a_investment_usd=5_000_000,
+            series_a_pre_money_usd=15_000_000,
+            esop_pool_refresh_pct=12.0,
+            exit_valuation_usd=40_000_000,
+        ),
+    )
+    assert res.status_code == 200
+    body = res.json()
+
+    assert body["ownership_sum_pct"] == 100.0
+    assert body["conversion"]["mechanism"] == "discount-rate"
+    assert (
+        body["conversion"]["discount_price_per_share_usd"]
+        < body["conversion"]["cap_price_per_share_usd"]
+    )
+    assert (
+        body["conversion"]["conversion_price_per_share_usd"]
+        == body["conversion"]["discount_price_per_share_usd"]
+    )
+
+    pct_by_id = {row["id"]: row["ownership_pct"] for row in body["cap_table"]}
+    assert pct_by_id["safe-angels"] == 12.5
+    assert pct_by_id["founders"] == 50.5
+    assert pct_by_id["series-a"] == 25.0
+    assert pct_by_id["esop-pool"] == 12.0
+
+
+def test_cap_table_continuous_across_cap_equals_discount_boundary(client: TestClient) -> None:
+    # V_post = $40M, p_A = 20%, p_E = 12% => V_eff = $27.2M; 0.80 * $27.2M = $21.76M
+    below = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(safe_valuation_cap_usd=21_750_000),
+    ).json()
+    above = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(safe_valuation_cap_usd=21_770_000),
+    ).json()
+
+    assert below["conversion"]["mechanism"] == "valuation-cap"
+    assert above["conversion"]["mechanism"] == "discount-rate"
+    assert abs(
+        below["conversion"]["conversion_price_per_share_usd"]
+        - above["conversion"]["conversion_price_per_share_usd"]
+    ) < 0.002
+
+
+def test_waterfall_1x_non_participating_underwater_exit_allocates_pari_passu(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="1x-non-participating",
+            exit_valuation_usd=6_000_000,
+        ),
+    )
+    assert res.status_code == 200
+    body = res.json()
+    payouts = {row["id"]: row for row in body["payouts"]}
+
+    assert payouts["founders"]["payout_usd"] == 0
+    assert payouts["esop-pool"]["payout_usd"] == 0
+    assert payouts["founders"]["regime"] == "preference-underwater"
+    assert payouts["safe-angels"]["payout_usd"] == pytest.approx(6_000_000 * 1.5 / 9.5, abs=2)
+    assert payouts["series-a"]["payout_usd"] == pytest.approx(6_000_000 * 8.0 / 9.5, abs=2)
+    assert body["total_payout_usd"] == 6_000_000
+
+
+def test_waterfall_1x_non_participating_zone_3_safe_converts_while_series_a_holds_pref(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="1x-non-participating",
+            exit_valuation_usd=30_000_000,
+        ),
+    )
+    assert res.status_code == 200
+    body = res.json()
+    payouts = {row["id"]: row for row in body["payouts"]}
+
+    assert body["inflections"]["safe_converted_at_exit"] is True
+    assert body["inflections"]["series_a_converted_at_exit"] is False
+    assert payouts["safe-angels"]["regime"] == "converted-to-common"
+    assert payouts["series-a"]["regime"] == "preference-held"
+    assert payouts["series-a"]["payout_usd"] == 8_000_000
+    assert payouts["founders"]["payout_usd"] == pytest.approx(22_000_000 * (57.8 / 80.0), abs=5)
+    assert body["total_payout_usd"] == 30_000_000
+
+
+def test_waterfall_1x_non_participating_full_conversion_above_post_money(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="1x-non-participating",
+            exit_valuation_usd=50_000_000,
+        ),
+    )
+    assert res.status_code == 200
+    body = res.json()
+    payouts = {row["id"]: row for row in body["payouts"]}
+
+    assert body["inflections"]["series_a_conversion_inflection_usd"] == 40_000_000
+    assert body["inflections"]["safe_converted_at_exit"] is True
+    assert body["inflections"]["series_a_converted_at_exit"] is True
+    assert payouts["founders"]["payout_usd"] == 28_900_000
+    assert payouts["safe-angels"]["payout_usd"] == 5_100_000
+    assert payouts["series-a"]["payout_usd"] == 10_000_000
+    assert payouts["esop-pool"]["payout_usd"] == 6_000_000
+    assert payouts["series-a"]["moic"] == 1.25
+
+
+def test_waterfall_1x_participating_double_dip_exact_founder_penalty_and_null_inflection(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="1x-participating",
+            exit_valuation_usd=50_000_000,
+        ),
+    )
+    assert res.status_code == 200
+    body = res.json()
+    payouts = {row["id"]: row for row in body["payouts"]}
+
+    assert body["inflections"]["safe_conversion_inflection_usd"] is None
+    assert body["inflections"]["series_a_conversion_inflection_usd"] is None
+    assert body["inflections"]["series_a_converted_at_exit"] is False
+    assert payouts["series-a"]["regime"] == "participating-double-dip"
+    assert payouts["founders"]["payout_usd"] == 23_409_000
+    assert payouts["series-a"]["payout_usd"] == 16_100_000
+    assert payouts["safe-angels"]["payout_usd"] == 5_631_000
+    assert body["delta_comparison"]["founder_double_dip_delta_usd"] == -5_491_000
+    assert body["delta_comparison"]["founder_double_dip_delta_vnd"] == -5_491_000 * 25_400
+    assert body["delta_comparison"]["investor_double_dip_gain_usd"] == 6_631_000
+
+
+def test_waterfall_2x_non_participating_delays_conversion_to_2x_post_money(
+    client: TestClient,
+) -> None:
+    res_50 = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="2x-non-participating",
+            exit_valuation_usd=50_000_000,
+        ),
+    ).json()
+    res_100 = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="2x-non-participating",
+            exit_valuation_usd=100_000_000,
+        ),
+    ).json()
+
+    assert res_50["inflections"]["series_a_conversion_inflection_usd"] == 80_000_000
+    assert res_50["inflections"]["total_preference_stack_usd"] == 19_000_000
+    assert res_50["inflections"]["series_a_converted_at_exit"] is False
+    p50 = {row["id"]: row for row in res_50["payouts"]}
+    assert p50["series-a"]["payout_usd"] == 16_000_000
+    assert p50["founders"]["payout_usd"] == 24_565_000
+
+    assert res_100["inflections"]["series_a_converted_at_exit"] is True
+    p100 = {row["id"]: row for row in res_100["payouts"]}
+    assert p100["series-a"]["payout_usd"] == 20_000_000
+    assert p100["founders"]["payout_usd"] == 57_800_000
+
+
+def test_waterfall_conserves_exact_exit_proceeds_and_vnd_parity_across_sweep(
+    client: TestClient,
+) -> None:
+    for clause in ("1x-non-participating", "1x-participating", "2x-non-participating"):
+        for exit_val in (5_000_000, 15_000_000, 30_000_000, 50_000_000, 100_000_000, 150_000_000):
+            res = client.post(
+                "/api/v1/corporate/cap-table-waterfall",
+                json=_sample_cap_table_payload(
+                    liquidation_preference=clause,
+                    exit_valuation_usd=exit_val,
+                ),
+            )
+            assert res.status_code == 200
+            body = res.json()
+            assert sum(r["payout_usd"] for r in body["payouts"]) == exit_val
+            assert body["total_payout_usd"] == exit_val
+            assert body["total_payout_vnd"] == exit_val * 25_400
+            for row in body["payouts"]:
+                assert row["payout_vnd"] == row["payout_usd"] * 25_400
+
+
+def test_waterfall_curve_spans_5m_to_150m_monotonically_with_inflection_knots(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            liquidation_preference="1x-non-participating",
+            exit_valuation_usd=57_000_000,
+        ),
+    )
+    assert res.status_code == 200
+    body = res.json()
+    curve = body["curve_points"]
+
+    assert len(curve) >= 30
+    assert curve[0]["exit_valuation_usd"] == 5_000_000
+    assert curve[-1]["exit_valuation_usd"] == 150_000_000
+
+    exits = [pt["exit_valuation_usd"] for pt in curve]
+    assert exits == sorted(set(exits))
+    assert 40_000_000 in exits
+    assert 57_000_000 in exits
+    for idx in range(1, len(curve)):
+        assert curve[idx]["founders_usd"] >= curve[idx - 1]["founders_usd"]
+        assert curve[idx]["series_a_usd"] >= curve[idx - 1]["series_a_usd"]
+
+
+def test_cap_table_rejects_invalid_enum_and_out_of_range_inputs_with_422(
+    client: TestClient,
+) -> None:
+    bad_clause = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(liquidation_preference="3x-super-participating"),
+    )
+    assert bad_clause.status_code == 422
+
+    bad_discount = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(safe_discount_pct=85.0),
+    )
+    assert bad_discount.status_code == 422
+
+
+def test_cap_table_rejects_oversubscribed_dilution_structure_with_422(
+    client: TestClient,
+) -> None:
+    res = client.post(
+        "/api/v1/corporate/cap-table-waterfall",
+        json=_sample_cap_table_payload(
+            safe_investment_usd=10_000_000,
+            safe_valuation_cap_usd=10_000_000,
+        ),
+    )
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "INVALID_CAP_TABLE_STRUCTURE"

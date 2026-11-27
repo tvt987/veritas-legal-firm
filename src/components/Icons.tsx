@@ -219,3 +219,15 @@ export function ResetIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function WaterfallChartIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <path d="M3.5 20h17" />
+      <path d="M4.5 20V5" />
+      <path d="M6.5 17 11 13.5l4.2-2.2 5.3-5.8" />
+      <path d="M6.5 18.5 11 16.5l4.2-1.1 5.3-3.4" strokeOpacity="0.65" />
+      <circle cx="15.2" cy="11.3" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}

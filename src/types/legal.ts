@@ -308,3 +308,133 @@ export interface RedlineComparisonResult {
   riskDelta: number;
   resolvedFlagCodes: StatutoryFlagCode[];
 }
+
+// ---------------------------------------------------------------------------
+// Corporate M&A Cap-Table Dilution, Post-Money SAFE & Exit Waterfall Types
+// ---------------------------------------------------------------------------
+
+export type LiquidationPreferenceClause =
+  | '1x-non-participating'
+  | '1x-participating'
+  | '2x-non-participating';
+
+export type StakeholderId = 'founders' | 'safe-angels' | 'series-a' | 'esop-pool';
+
+export type PayoutRegime =
+  | 'common-pro-rata'
+  | 'preference-underwater'
+  | 'preference-held'
+  | 'converted-to-common'
+  | 'participating-double-dip';
+
+export type SafeConversionMechanism = 'valuation-cap' | 'discount-rate';
+
+export type DealScenarioPresetId =
+  | 'vn-sg-series-a'
+  | 'participating-trap'
+  | 'discount-triggered-bridge';
+
+export interface CapTableWaterfallInput {
+  safeInvestmentUsd: number;
+  safeValuationCapUsd: number;
+  safeDiscountPct: number;
+  seriesAInvestmentUsd: number;
+  seriesAPreMoneyUsd: number;
+  esopPoolRefreshPct: number;
+  liquidationPreference: LiquidationPreferenceClause;
+  exitValuationUsd: number;
+}
+
+export interface SafeConversionSummary {
+  mechanism: SafeConversionMechanism;
+  capPricePerShareUsd: number;
+  discountPricePerShareUsd: number;
+  conversionPricePerShareUsd: number;
+  seriesAPricePerShareUsd: number;
+  impliedSafeDiscountPct: number;
+  safeSharesIssued: number;
+  seriesASharesIssued: number;
+  esopSharesIssued: number;
+  founderShares: number;
+  totalPostRoundShares: number;
+  seriesAPostMoneyUsd: number;
+  effectivePreMoneyForExistingUsd: number;
+  safePreSeriesAOwnershipPct: number;
+}
+
+export interface CapTableStakeholderRow {
+  id: StakeholderId;
+  label: BilingualText;
+  shareClass: BilingualText;
+  shares: number;
+  ownershipPct: number;
+  investedCapitalUsd: number;
+  impliedPostMoneyValueUsd: number;
+  impliedPostMoneyValueVnd: number;
+  pricePerShareUsd: number | null;
+}
+
+export interface WaterfallPayoutRow {
+  id: StakeholderId;
+  label: BilingualText;
+  ownershipPct: number;
+  liquidationPreferenceUsd: number;
+  payoutUsd: number;
+  payoutVnd: number;
+  effectiveExitSharePct: number;
+  moic: number | null;
+  regime: PayoutRegime;
+}
+
+export interface WaterfallCurvePoint {
+  exitValuationUsd: number;
+  foundersUsd: number;
+  founders1xNonParticipatingUsd: number;
+  founders1xParticipatingUsd: number;
+  safeAngelsUsd: number;
+  seriesAUsd: number;
+  esopPoolUsd: number;
+}
+
+export interface LiquidationPreferenceInflections {
+  totalPreferenceStackUsd: number;
+  safeConversionInflectionUsd: number | null;
+  seriesAConversionInflectionUsd: number | null;
+  seriesAConvertedAtExit: boolean;
+  safeConvertedAtExit: boolean;
+}
+
+export interface ClauseDeltaComparison {
+  foundersAt1xNonParticipatingUsd: number;
+  foundersAt1xParticipatingUsd: number;
+  foundersAt2xNonParticipatingUsd: number;
+  seriesAAt1xNonParticipatingUsd: number;
+  seriesAAt1xParticipatingUsd: number;
+  founderDoubleDipDeltaUsd: number;
+  founderDoubleDipDeltaVnd: number;
+  founderActiveVs1xNonPartDeltaUsd: number;
+  founderActiveVs1xNonPartDeltaVnd: number;
+  investorDoubleDipGainUsd: number;
+}
+
+export interface CapTableWaterfallResult {
+  input: CapTableWaterfallInput;
+  usdVndRate: number;
+  conversion: SafeConversionSummary;
+  capTable: CapTableStakeholderRow[];
+  ownershipSumPct: number;
+  inflections: LiquidationPreferenceInflections;
+  payouts: WaterfallPayoutRow[];
+  totalPayoutUsd: number;
+  totalPayoutVnd: number;
+  deltaComparison: ClauseDeltaComparison;
+  curvePoints: WaterfallCurvePoint[];
+}
+
+export interface DealScenarioPreset {
+  id: DealScenarioPresetId;
+  code: string;
+  title: BilingualText;
+  subtitle: BilingualText;
+  input: CapTableWaterfallInput;
+}

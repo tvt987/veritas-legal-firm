@@ -21,7 +21,7 @@ export function PartnersSection({
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <div className="text-[11px] font-mono-legal uppercase tracking-[0.2em] text-[#b88940]">
-            04 · {locale === 'vi' ? 'HỘI ĐỒNG LUẬT SƯ THÀNH VIÊN' : 'SENIOR PARTNER CHAMBERS'}
+            05 · {locale === 'vi' ? 'HỘI ĐỒNG LUẬT SƯ THÀNH VIÊN' : 'SENIOR PARTNER CHAMBERS'}
           </div>
           <h2 className="font-editorial mt-2 text-3xl font-semibold text-[var(--ink-primary)] sm:text-4xl">
             {locale === 'vi'

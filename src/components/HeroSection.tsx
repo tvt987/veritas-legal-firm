@@ -107,11 +107,11 @@ export function HeroSection({ locale, activeTemplate, riskReport }: HeroSectionP
                 </span>
               </a>
               <a
-                href="#practice-retainer"
-                className="inline-flex items-center gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[#b88940] hover:text-[#b88940]"
+                href="#cap-table-studio"
+                className="inline-flex items-center gap-2 rounded border border-[var(--border-brass)] bg-[var(--bg-surface)] px-5 py-3 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[#7f1d2d] hover:text-[#7f1d2d] dark:hover:text-[#fda4af]"
               >
                 <span>
-                  {locale === 'vi' ? 'Dự Toán Phí Pháp Chế' : 'Estimate Corporate Retainer'}
+                  {locale === 'vi' ? 'Cap-Table M&A & Waterfall' : 'M&A Cap-Table Waterfall'}
                 </span>
               </a>
             </div>

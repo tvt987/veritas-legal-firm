@@ -78,6 +78,13 @@ export function Footer({ locale }: FooterProps) {
                 </a>
               </li>
               <li>
+                <a href="#cap-table-studio" className="hover:text-[#b88940]">
+                  {locale === 'vi'
+                    ? 'Mô Phỏng Cap-Table M&A & Thác Thanh Khoản'
+                    : 'M&A Cap-Table & Liquidation Waterfall'}
+                </a>
+              </li>
+              <li>
                 <a href="#practice-retainer" className="hover:text-[#b88940]">
                   {locale === 'vi' ? 'Dự Toán Phí & Gói Pháp Chế' : 'Corporate Retainer Estimator'}
                 </a>

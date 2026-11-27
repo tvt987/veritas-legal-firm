@@ -33,11 +33,12 @@ export function Header({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems = [
-    { href: '#contract-studio', label: locale === 'vi' ? 'Contract Studio' : 'Contract Studio' },
-    { href: '#redline-studio', label: locale === 'vi' ? 'Redline Diff' : 'Redline Diff' },
-    { href: '#practice-retainer', label: locale === 'vi' ? 'Lĩnh Vực & Phí' : 'Practice & Fees' },
+    { href: '#contract-studio', label: locale === 'vi' ? 'Hợp Đồng' : 'Contracts' },
+    { href: '#redline-studio', label: locale === 'vi' ? 'Redline' : 'Redline' },
+    { href: '#cap-table-studio', label: locale === 'vi' ? 'Cap-Table' : 'Cap-Table' },
+    { href: '#practice-retainer', label: locale === 'vi' ? 'Lĩnh Vực' : 'Practice' },
     { href: '#partners', label: locale === 'vi' ? 'Luật Sư' : 'Partners' },
-    { href: '#consultation', label: locale === 'vi' ? 'Tư Vấn' : 'Consultation' },
+    { href: '#consultation', label: locale === 'vi' ? 'Tư Vấn' : 'Consult' },
   ];
 
   return (
@@ -50,19 +51,19 @@ export function Header({
             <div className="font-editorial text-xl font-bold tracking-[0.16em] text-[var(--ink-primary)] whitespace-nowrap">
               VERITAS
             </div>
-            <div className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.18em] text-[var(--ink-muted)] hidden xl:block whitespace-nowrap">
+            <div className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.16em] text-[var(--ink-muted)] hidden 2xl:block whitespace-nowrap">
               {locale === 'vi' ? 'Luật Doanh Nghiệp & Hợp Đồng' : 'Corporate Law & Contract Studio'}
             </div>
           </div>
         </a>
 
         {/* Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-5 xl:gap-7" aria-label="Primary Navigation">
+        <nav className="hidden lg:flex items-center gap-4 xl:gap-5" aria-label="Primary Navigation">
           {navItems.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--ink-secondary)] transition-colors hover:text-[#b88940]"
+              className="whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--ink-secondary)] transition-colors hover:text-[#b88940]"
             >
               {item.label}
             </a>

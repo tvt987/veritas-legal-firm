@@ -1,11 +1,12 @@
 openapi: 3.1.0
 info:
-  title: Veritas Legal Studio v2.0 API
-  version: 2.0.0
-  summary: Vietnam Decree 13/2023/ND-CP PDPD Compliance, LCS Contract Redline Diff & Idempotent Partner Booking API
+  title: Veritas Legal Studio v3.0 API
+  version: 3.0.0
+  summary: Corporate M&A Cap-Table Dilution & Liquidation Waterfall, Vietnam Decree 13/2023 PDPD Compliance, LCS Contract Redline Diff & Idempotent Partner Booking API
   description: |
-    Deterministic LegalTech backend powering **Veritas Legal Studio v2.0** (Ho Chi Minh City & Singapore Chambers).
+    Deterministic LegalTech backend powering **Veritas Legal Studio v3.0** (Ho Chi Minh City & Singapore Chambers).
     Provides:
+    - **Corporate M&A Cap-Table Dilution, Post-Money SAFE (`min(CapPrice, DiscountPrice)`) & Liquidation Preference Exit Waterfall** (`1x Non-Participating`, `1x Participating`, `2x Non-Participating`) across `$5M–$150M` exits
     - Vietnam **Decree 13/2023/ND-CP** Personal Data Protection (PDPD) audit scoring & 60-day MPS A05 statutory deadlines
     - Word-level **LCS Contract Clause Redline Diff** with statutory risk exposure scoring (`0–100`) and warning detection
     - **Idempotent Partner Consultation & Legal Conflict-of-Interest Booking** enforced under Vietnam Law on Lawyers Art. 9.1(a)
@@ -22,6 +23,8 @@ tags:
     description: Health and operational telemetry
   - name: Contract Redline
     description: Commercial contract clause templates and deterministic LCS word-level redline diffing
+  - name: Corporate M&A & Cap-Table
+    description: YC Post-Money SAFE conversion, NVCA Series A dilution, and multi-stakeholder liquidation preference waterfall modeling
   - name: Decree 13 PDPD Compliance
     description: Vietnam Decree 13/2023/ND-CP Personal Data Protection statutory compliance assessment
   - name: Partner Consultations
@@ -96,6 +99,27 @@ paths:
         '422':
           description: Blank or oversized clause text validation error
 
+  /api/v1/corporate/cap-table-waterfall:
+    post:
+      tags: [Corporate M&A & Cap-Table]
+      summary: Compute Post-Money SAFE conversion, Series A dilution (100.00% cap table) & liquidation preference exit waterfall
+      operationId: runCapTableWaterfall
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapTableWaterfallRequest'
+      responses:
+        '200':
+          description: Post-Series A fully diluted cap table (summing to 100.00%), conversion inflection points, USD/VND exit payout waterfall, double-dip delta comparison, and $5M-$150M curve points
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapTableWaterfallResponse'
+        '422':
+          description: Invalid numeric deal parameter or over-subscribed dilution structure
+
   /api/v1/consultations/book:
     post:
       tags: [Partner Consultations]
@@ -153,7 +177,7 @@ components:
           example: veritas-legal-api
         version:
           type: string
-          example: 2.0.0
+          example: 3.0.0
         python_version:
           type: string
           example: 3.12.10
@@ -632,3 +656,293 @@ components:
               type: string
             statute:
               type: string
+
+    CapTableWaterfallRequest:
+      type: object
+      properties:
+        safe_investment_usd:
+          type: number
+          minimum: 100000
+          maximum: 20000000
+          default: 1500000
+        safe_valuation_cap_usd:
+          type: number
+          minimum: 1000000
+          maximum: 250000000
+          default: 10000000
+        safe_discount_pct:
+          type: number
+          minimum: 0
+          maximum: 50
+          default: 20
+        series_a_investment_usd:
+          type: number
+          minimum: 500000
+          maximum: 200000000
+          default: 8000000
+        series_a_pre_money_usd:
+          type: number
+          minimum: 2000000
+          maximum: 1000000000
+          default: 32000000
+        esop_pool_refresh_pct:
+          type: number
+          minimum: 0
+          maximum: 25
+          default: 12
+        liquidation_preference:
+          type: string
+          enum: [1x-non-participating, 1x-participating, 2x-non-participating]
+          default: 1x-non-participating
+        exit_valuation_usd:
+          type: number
+          minimum: 0
+          maximum: 2000000000
+          default: 50000000
+
+    SafeConversionSummaryModel:
+      type: object
+      required:
+        - mechanism
+        - cap_price_per_share_usd
+        - discount_price_per_share_usd
+        - conversion_price_per_share_usd
+        - series_a_price_per_share_usd
+        - implied_safe_discount_pct
+        - safe_shares_issued
+        - series_a_shares_issued
+        - esop_shares_issued
+        - founder_shares
+        - total_post_round_shares
+        - series_a_post_money_usd
+        - effective_pre_money_for_existing_usd
+        - safe_pre_series_a_ownership_pct
+      properties:
+        mechanism:
+          type: string
+          enum: [valuation-cap, discount-rate]
+        cap_price_per_share_usd:
+          type: number
+        discount_price_per_share_usd:
+          type: number
+        conversion_price_per_share_usd:
+          type: number
+        series_a_price_per_share_usd:
+          type: number
+        implied_safe_discount_pct:
+          type: number
+        safe_shares_issued:
+          type: integer
+        series_a_shares_issued:
+          type: integer
+        esop_shares_issued:
+          type: integer
+        founder_shares:
+          type: integer
+        total_post_round_shares:
+          type: integer
+        series_a_post_money_usd:
+          type: integer
+        effective_pre_money_for_existing_usd:
+          type: integer
+        safe_pre_series_a_ownership_pct:
+          type: number
+
+    CapTableStakeholderModel:
+      type: object
+      required:
+        - id
+        - label
+        - share_class
+        - shares
+        - ownership_pct
+        - invested_capital_usd
+        - implied_post_money_value_usd
+        - implied_post_money_value_vnd
+      properties:
+        id:
+          type: string
+          enum: [founders, safe-angels, series-a, esop-pool]
+        label:
+          type: string
+        share_class:
+          type: string
+        shares:
+          type: integer
+        ownership_pct:
+          type: number
+        invested_capital_usd:
+          type: integer
+        implied_post_money_value_usd:
+          type: integer
+        implied_post_money_value_vnd:
+          type: integer
+        price_per_share_usd:
+          type: [number, 'null']
+
+    LiquidationInflectionsModel:
+      type: object
+      required:
+        - total_preference_stack_usd
+        - safe_converted_at_exit
+        - series_a_converted_at_exit
+      properties:
+        total_preference_stack_usd:
+          type: integer
+        safe_conversion_inflection_usd:
+          type: [integer, 'null']
+        series_a_conversion_inflection_usd:
+          type: [integer, 'null']
+        safe_converted_at_exit:
+          type: boolean
+        series_a_converted_at_exit:
+          type: boolean
+
+    WaterfallPayoutModel:
+      type: object
+      required:
+        - id
+        - label
+        - ownership_pct
+        - liquidation_preference_usd
+        - payout_usd
+        - payout_vnd
+        - effective_exit_share_pct
+        - regime
+      properties:
+        id:
+          type: string
+          enum: [founders, safe-angels, series-a, esop-pool]
+        label:
+          type: string
+        ownership_pct:
+          type: number
+        liquidation_preference_usd:
+          type: integer
+        payout_usd:
+          type: integer
+        payout_vnd:
+          type: integer
+        effective_exit_share_pct:
+          type: number
+        moic:
+          type: [number, 'null']
+        regime:
+          type: string
+          enum:
+            - common-pro-rata
+            - preference-underwater
+            - preference-held
+            - converted-to-common
+            - participating-double-dip
+
+    ClauseComparisonDeltaModel:
+      type: object
+      required:
+        - founders_at_1x_non_participating_usd
+        - founders_at_1x_participating_usd
+        - founders_at_2x_non_participating_usd
+        - series_a_at_1x_non_participating_usd
+        - series_a_at_1x_participating_usd
+        - founder_double_dip_delta_usd
+        - founder_double_dip_delta_vnd
+        - founder_active_vs_1x_non_part_delta_usd
+        - founder_active_vs_1x_non_part_delta_vnd
+        - investor_double_dip_gain_usd
+      properties:
+        founders_at_1x_non_participating_usd:
+          type: integer
+        founders_at_1x_participating_usd:
+          type: integer
+        founders_at_2x_non_participating_usd:
+          type: integer
+        series_a_at_1x_non_participating_usd:
+          type: integer
+        series_a_at_1x_participating_usd:
+          type: integer
+        founder_double_dip_delta_usd:
+          type: integer
+        founder_double_dip_delta_vnd:
+          type: integer
+        founder_active_vs_1x_non_part_delta_usd:
+          type: integer
+        founder_active_vs_1x_non_part_delta_vnd:
+          type: integer
+        investor_double_dip_gain_usd:
+          type: integer
+
+    WaterfallCurvePointModel:
+      type: object
+      required:
+        - exit_valuation_usd
+        - founders_usd
+        - founders_1x_non_participating_usd
+        - founders_1x_participating_usd
+        - safe_angels_usd
+        - series_a_usd
+        - esop_pool_usd
+      properties:
+        exit_valuation_usd:
+          type: integer
+        founders_usd:
+          type: integer
+        founders_1x_non_participating_usd:
+          type: integer
+        founders_1x_participating_usd:
+          type: integer
+        safe_angels_usd:
+          type: integer
+        series_a_usd:
+          type: integer
+        esop_pool_usd:
+          type: integer
+
+    CapTableWaterfallResponse:
+      type: object
+      required:
+        - liquidation_preference
+        - exit_valuation_usd
+        - usd_vnd_rate
+        - conversion
+        - cap_table
+        - ownership_sum_pct
+        - inflections
+        - payouts
+        - total_payout_usd
+        - total_payout_vnd
+        - delta_comparison
+        - curve_points
+      properties:
+        liquidation_preference:
+          type: string
+          enum: [1x-non-participating, 1x-participating, 2x-non-participating]
+        exit_valuation_usd:
+          type: integer
+        usd_vnd_rate:
+          type: integer
+          example: 25400
+        conversion:
+          $ref: '#/components/schemas/SafeConversionSummaryModel'
+        cap_table:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapTableStakeholderModel'
+        ownership_sum_pct:
+          type: number
+          example: 100.0
+        inflections:
+          $ref: '#/components/schemas/LiquidationInflectionsModel'
+        payouts:
+          type: array
+          items:
+            $ref: '#/components/schemas/WaterfallPayoutModel'
+        total_payout_usd:
+          type: integer
+        total_payout_vnd:
+          type: integer
+        delta_comparison:
+          $ref: '#/components/schemas/ClauseComparisonDeltaModel'
+        curve_points:
+          type: array
+          items:
+            $ref: '#/components/schemas/WaterfallCurvePointModel'

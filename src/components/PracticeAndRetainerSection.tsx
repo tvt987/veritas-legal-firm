@@ -66,7 +66,7 @@ export function PracticeAndRetainerSection({
           <div className="grid grid-cols-1 lg:grid-cols-12">
             <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-6 lg:p-10">
               <div className="text-[11px] font-mono-legal uppercase tracking-[0.2em] text-[#d4a962]">
-                03 · {locale === 'vi' ? 'LĨNH VỰC HÀNH NGHỀ & DỰ TOÁN PHÍ' : 'PRACTICE DESKS & FEE ARCHITECTURE'}
+                04 · {locale === 'vi' ? 'LĨNH VỰC HÀNH NGHỀ & DỰ TOÁN PHÍ' : 'PRACTICE DESKS & FEE ARCHITECTURE'}
               </div>
               <h2 className="font-editorial mt-2 text-3xl font-semibold text-[#f2efe8] sm:text-4xl">
                 {locale === 'vi'

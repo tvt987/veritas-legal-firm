@@ -42,6 +42,8 @@ const ContractStudioSection = lazy(() =>
 
 const ContractRedlineStudio = lazy(() => import('./components/ContractRedlineStudio'));
 
+const CapTableWaterfallStudio = lazy(() => import('./components/CapTableWaterfallStudio'));
+
 const PracticeAndRetainerSection = lazy(() =>
   import('./components/PracticeAndRetainerSection').then((m) => ({
     default: m.PracticeAndRetainerSection,
@@ -371,6 +373,18 @@ export default function App() {
 
         <Suspense fallback={<SectionLoadingShell label="Loading Contract Redline Diff Studio..." />}>
           <ContractRedlineStudio locale={locale} onExportMemo={handleExportRedlineMemo} />
+        </Suspense>
+
+        <Suspense
+          fallback={
+            <SectionLoadingShell label="Loading M&A Cap-Table Dilution & Liquidation Waterfall..." />
+          }
+        >
+          <CapTableWaterfallStudio
+            locale={locale}
+            currency={currency}
+            onExportMemo={handleExportRedlineMemo}
+          />
         </Suspense>
 
         <Suspense fallback={<SectionLoadingShell label="Loading Practice Desks & Fee Estimator..." />}>

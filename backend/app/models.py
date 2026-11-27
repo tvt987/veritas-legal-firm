@@ -213,3 +213,157 @@ class ConsultationBookResponse(BaseModel):
     opposing_party: Optional[str] = None
     confidentiality: str
     booked_at_iso: str
+
+
+# ---------------------------------------------------------------------------
+# Corporate M&A Cap-Table Dilution, Post-Money SAFE & Exit Waterfall
+# ---------------------------------------------------------------------------
+
+
+class CapTableWaterfallRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    safe_investment_usd: float = Field(
+        default=1_500_000,
+        ge=100_000,
+        le=20_000_000,
+        description="Pre-Seed / Seed Post-Money SAFE principal invested (USD)",
+    )
+    safe_valuation_cap_usd: float = Field(
+        default=10_000_000,
+        ge=1_000_000,
+        le=250_000_000,
+        description="Post-Money SAFE Valuation Cap (USD)",
+    )
+    safe_discount_pct: float = Field(
+        default=20.0,
+        ge=0.0,
+        le=50.0,
+        description="SAFE conversion discount percentage (0–50%, standard 20%)",
+    )
+    series_a_investment_usd: float = Field(
+        default=8_000_000,
+        ge=500_000,
+        le=200_000_000,
+        description="Series A priced round new-money investment (USD)",
+    )
+    series_a_pre_money_usd: float = Field(
+        default=32_000_000,
+        ge=2_000_000,
+        le=1_000_000_000,
+        description="Series A Pre-Money Valuation (USD)",
+    )
+    esop_pool_refresh_pct: float = Field(
+        default=12.0,
+        ge=0.0,
+        le=25.0,
+        description="Post-Series A target unallocated Employee Option Pool % (standard 10–15%)",
+    )
+    liquidation_preference: Literal[
+        "1x-non-participating",
+        "1x-participating",
+        "2x-non-participating",
+    ] = "1x-non-participating"
+    exit_valuation_usd: float = Field(
+        default=50_000_000,
+        ge=0.0,
+        le=2_000_000_000,
+        description="Simulated M&A / IPO Exit Valuation (USD)",
+    )
+
+
+class SafeConversionSummaryModel(BaseModel):
+    mechanism: Literal["valuation-cap", "discount-rate"]
+    cap_price_per_share_usd: float
+    discount_price_per_share_usd: float
+    conversion_price_per_share_usd: float
+    series_a_price_per_share_usd: float
+    implied_safe_discount_pct: float
+    safe_shares_issued: int
+    series_a_shares_issued: int
+    esop_shares_issued: int
+    founder_shares: int
+    total_post_round_shares: int
+    series_a_post_money_usd: int
+    effective_pre_money_for_existing_usd: int
+    safe_pre_series_a_ownership_pct: float
+
+
+class CapTableStakeholderModel(BaseModel):
+    id: Literal["founders", "safe-angels", "series-a", "esop-pool"]
+    label: str
+    share_class: str
+    shares: int
+    ownership_pct: float = Field(ge=0.0, le=100.0)
+    invested_capital_usd: int = Field(ge=0)
+    implied_post_money_value_usd: int = Field(ge=0)
+    implied_post_money_value_vnd: int = Field(ge=0)
+    price_per_share_usd: Optional[float] = None
+
+
+class LiquidationInflectionsModel(BaseModel):
+    total_preference_stack_usd: int = Field(ge=0)
+    safe_conversion_inflection_usd: Optional[int] = None
+    series_a_conversion_inflection_usd: Optional[int] = None
+    safe_converted_at_exit: bool
+    series_a_converted_at_exit: bool
+
+
+class WaterfallPayoutModel(BaseModel):
+    id: Literal["founders", "safe-angels", "series-a", "esop-pool"]
+    label: str
+    ownership_pct: float = Field(ge=0.0, le=100.0)
+    liquidation_preference_usd: int = Field(ge=0)
+    payout_usd: int = Field(ge=0)
+    payout_vnd: int = Field(ge=0)
+    effective_exit_share_pct: float = Field(ge=0.0, le=100.0)
+    moic: Optional[float] = None
+    regime: Literal[
+        "common-pro-rata",
+        "preference-underwater",
+        "preference-held",
+        "converted-to-common",
+        "participating-double-dip",
+    ]
+
+
+class ClauseComparisonDeltaModel(BaseModel):
+    founders_at_1x_non_participating_usd: int = Field(ge=0)
+    founders_at_1x_participating_usd: int = Field(ge=0)
+    founders_at_2x_non_participating_usd: int = Field(ge=0)
+    series_a_at_1x_non_participating_usd: int = Field(ge=0)
+    series_a_at_1x_participating_usd: int = Field(ge=0)
+    founder_double_dip_delta_usd: int
+    founder_double_dip_delta_vnd: int
+    founder_active_vs_1x_non_part_delta_usd: int
+    founder_active_vs_1x_non_part_delta_vnd: int
+    investor_double_dip_gain_usd: int
+
+
+class WaterfallCurvePointModel(BaseModel):
+    exit_valuation_usd: int = Field(ge=0)
+    founders_usd: int = Field(ge=0)
+    founders_1x_non_participating_usd: int = Field(ge=0)
+    founders_1x_participating_usd: int = Field(ge=0)
+    safe_angels_usd: int = Field(ge=0)
+    series_a_usd: int = Field(ge=0)
+    esop_pool_usd: int = Field(ge=0)
+
+
+class CapTableWaterfallResponse(BaseModel):
+    liquidation_preference: Literal[
+        "1x-non-participating",
+        "1x-participating",
+        "2x-non-participating",
+    ]
+    exit_valuation_usd: int = Field(ge=0)
+    usd_vnd_rate: int
+    conversion: SafeConversionSummaryModel
+    cap_table: list[CapTableStakeholderModel]
+    ownership_sum_pct: float
+    inflections: LiquidationInflectionsModel
+    payouts: list[WaterfallPayoutModel]
+    total_payout_usd: int = Field(ge=0)
+    total_payout_vnd: int = Field(ge=0)
+    delta_comparison: ClauseComparisonDeltaModel
+    curve_points: list[WaterfallCurvePointModel]

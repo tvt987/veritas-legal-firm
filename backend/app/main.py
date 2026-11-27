@@ -10,7 +10,10 @@ from typing import Annotated
 from fastapi import FastAPI, Header, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from .cap_table_engine import compute_cap_table_waterfall
 from .models import (
+    CapTableWaterfallRequest,
+    CapTableWaterfallResponse,
     ClauseTemplatesResponse,
     ConsultationBookRequest,
     ConsultationBookResponse,
@@ -195,10 +198,11 @@ class ConsultationRegistryStore:
 consultation_store = ConsultationRegistryStore()
 
 app = FastAPI(
-    title="Veritas Legal Studio v2.0 API",
-    version="2.0.0",
+    title="Veritas Legal Studio v3.0 API",
+    version="3.0.0",
     description=(
-        "Deterministic Vietnam Decree 13/2023/ND-CP PDPD Compliance Engine, "
+        "Deterministic Corporate M&A Cap-Table Dilution & Liquidation Preference Waterfall Engine, "
+        "Vietnam Decree 13/2023/ND-CP PDPD Compliance Engine, "
         "Word-Level LCS Contract Clause Redline Diff & Risk Scorer, and "
         "Idempotent Legal Partner Conflict-Check Consultation API."
     ),
@@ -233,7 +237,7 @@ def get_health() -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="veritas-legal-api",
-        version="2.0.0",
+        version="3.0.0",
         python_version=f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         decree_reference=DECREE_13_REF,
     )
@@ -273,6 +277,29 @@ def compute_contract_redline(payload: RedlineDiffRequest) -> RedlineDiffResponse
         revised_text=payload.revised_text,
         clause_id=payload.clause_id,
     )
+
+
+@app.post(
+    "/api/v1/corporate/cap-table-waterfall",
+    response_model=CapTableWaterfallResponse,
+    tags=["Corporate M&A & Cap-Table"],
+    responses={
+        422: {
+            "description": "Invalid deal parameters or over-subscribed dilution structure",
+        },
+    },
+)
+def run_cap_table_waterfall(payload: CapTableWaterfallRequest) -> CapTableWaterfallResponse:
+    try:
+        return compute_cap_table_waterfall(payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "INVALID_CAP_TABLE_STRUCTURE",
+                "message": str(exc),
+            },
+        ) from exc
 
 
 @app.post(

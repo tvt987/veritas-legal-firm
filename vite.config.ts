@@ -22,6 +22,12 @@ export default defineConfig({
           ) {
             return 'react';
           }
+          if (
+            id.includes('/src/engines/capTableWaterfallEngine') ||
+            id.includes('\\src\\engines\\capTableWaterfallEngine')
+          ) {
+            return 'cap-table-engine';
+          }
           if (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) {
             return 'engines';
           }
