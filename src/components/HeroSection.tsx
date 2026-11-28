@@ -1,5 +1,8 @@
+import { Suspense, lazy } from 'react';
 import type { ContractRiskReport, ContractTemplate, Locale } from '../types/legal';
 import { ArrowRightIcon, ScaleIcon, ShieldCheckIcon } from './Icons';
+
+const CapTableMonument3DStage = lazy(() => import('./CapTableMonument3DStage'));
 
 interface HeroSectionProps {
   locale: Locale;
@@ -131,135 +134,59 @@ export function HeroSection({ locale, activeTemplate, riskReport }: HeroSectionP
             </div>
           </div>
 
-          {/* Right Chambers Editorial Showcase + Live Risk Telemetry Overlay */}
-          <div className="lg:col-span-5">
-            <div className="relative overflow-hidden rounded-lg border border-[var(--border-brass)] bg-[#0c0d10] shadow-2xl">
-              <div className="relative aspect-[16/11] w-full overflow-hidden">
-                <img
-                  src="./media/chambers-boardroom.webp"
-                  alt={
-                    locale === 'vi'
-                      ? 'Phòng họp hội đồng Veritas nhìn ra trung tâm Quận 1 TP.HCM'
-                      : 'Veritas executive boardroom overlooking Ho Chi Minh City skyline'
-                  }
-                  className="h-full w-full object-cover object-center"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0c0d10] via-[#0c0d10]/35 to-transparent" />
-
-                {/* Top Chambers Tag */}
-                <div className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-sm bg-[#0c0d10]/80 px-2.5 py-1 text-[10px] font-mono-legal uppercase tracking-[0.15em] text-[#f2efe8] backdrop-blur-sm border border-[#b88940]/35">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
-                  <span>DEUTSCHES HAUS · DIST. 1</span>
+          {/* Right 3D M&A Cap-Table Waterfall Monument + Live Risk Telemetry Strip */}
+          <div className="lg:col-span-5 space-y-3">
+            <Suspense
+              fallback={
+                <div className="flex h-[520px] items-center justify-center rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] font-mono-legal text-xs text-[var(--ink-muted)]">
+                  {locale === 'vi'
+                    ? 'Đang khởi tạo Tháp Thác Vốn M&A 3D...'
+                    : 'Initializing 3D M&A Cap-Table Waterfall...'}
                 </div>
-              </div>
+              }
+            >
+              <CapTableMonument3DStage locale={locale} />
+            </Suspense>
 
-              {/* Embedded Live Contract Protection Card */}
-              <div className="border-t border-[#b88940]/25 bg-[#13151b] p-5 text-[#f2efe8]">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono-legal uppercase tracking-[0.16em] text-[#d4a962]">
-                      <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        {locale === 'vi' ? 'Chỉ Số Bảo Vệ Hợp Đồng Trực Tiếp' : 'Live Contract Risk Telemetry'}
-                      </span>
-                    </div>
-                    <div className="mt-1 font-editorial text-xl font-semibold leading-snug text-[#f2efe8]">
-                      {activeTemplate.name[locale]}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#aba69b]">
-                      <span className="font-mono-legal text-[#d4a962]">{activeTemplate.code}</span>
-                      <span>·</span>
-                      <span>
-                        {riskReport.enabledCount}/{riskReport.totalClauses}{' '}
-                        {locale === 'vi' ? 'điều khoản bật' : 'clauses active'}
-                      </span>
-                    </div>
+            {/* Compact Live Contract Risk Telemetry Strip */}
+            <div className="rounded-lg border border-[var(--border-brass)] bg-[#13151b] px-4 py-3 text-[#f2efe8] shadow-md">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono-legal uppercase tracking-[0.14em] text-[#d4a962]">
+                    <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {locale === 'vi' ? 'Chỉ Số Bảo Vệ Hợp Đồng' : 'Live Contract Risk Score'}
+                    </span>
                   </div>
-
-                  {/* Crisp SVG Radial Risk Ring */}
-                  <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
-                    <svg className="h-20 w-20 -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
-                      <circle
-                        cx="40"
-                        cy="40"
-                        r={ringRadius}
-                        fill="none"
-                        stroke="rgba(242,239,232,0.12)"
-                        strokeWidth="5"
-                      />
-                      <circle
-                        cx="40"
-                        cy="40"
-                        r={ringRadius}
-                        fill="none"
-                        stroke={scoreTone.stroke}
-                        strokeWidth="5"
-                        strokeLinecap="round"
-                        strokeDasharray={ringCircumference}
-                        strokeDashoffset={strokeOffset}
-                        className="transition-all duration-500"
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="font-mono-legal text-lg font-bold leading-none text-[#f2efe8]">
-                        {riskReport.score}
-                      </span>
-                      <span className="text-[9px] font-mono-legal uppercase tracking-wider text-[#aba69b]">
-                        /100
-                      </span>
-                    </div>
+                  <div className="mt-0.5 truncate font-editorial text-base font-semibold text-[#f2efe8]">
+                    {activeTemplate.name[locale]} · <span className={scoreTone.text}>{scoreTone.label}</span>
                   </div>
                 </div>
-
-                {/* Category Mini Bars */}
-                <div className="mt-4 grid grid-cols-3 gap-2.5 border-t border-white/10 pt-3.5 text-[11px]">
-                  <div>
-                    <div className="flex justify-between text-[#aba69b]">
-                      <span>IP &amp; Data</span>
-                      <span className="font-mono-legal text-[#f2efe8]">{riskReport.categoryScores.ipAndData}%</span>
-                    </div>
-                    <div className="mt-1 h-1 rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-[#b88940] transition-all duration-300"
-                        style={{ width: `${riskReport.categoryScores.ipAndData}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-[#aba69b]">
-                      <span>{locale === 'vi' ? 'Tài Chính' : 'Financial'}</span>
-                      <span className="font-mono-legal text-[#f2efe8]">{riskReport.categoryScores.financial}%</span>
-                    </div>
-                    <div className="mt-1 h-1 rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-[#15803d] transition-all duration-300"
-                        style={{ width: `${riskReport.categoryScores.financial}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-[#aba69b]">
-                      <span>{locale === 'vi' ? 'Trọng Tài' : 'Governance'}</span>
-                      <span className="font-mono-legal text-[#f2efe8]">{riskReport.categoryScores.governance}%</span>
-                    </div>
-                    <div className="mt-1 h-1 rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-[#3b82f6] transition-all duration-300"
-                        style={{ width: `${riskReport.categoryScores.governance}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-3.5 flex items-center justify-between text-[11px]">
-                  <span className={`font-medium ${scoreTone.text}`}>{scoreTone.label}</span>
-                  <a
-                    href="#contract-studio"
-                    className="inline-flex items-center gap-1 font-medium text-[#d4a962] hover:underline"
-                  >
-                    <span>{locale === 'vi' ? 'Tùy biến điều khoản' : 'Audit & edit clauses'}</span>
-                    <ArrowRightIcon className="h-3 w-3" />
-                  </a>
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+                  <svg className="h-12 w-12 -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="rgba(242,239,232,0.12)"
+                      strokeWidth="6"
+                    />
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r={ringRadius}
+                      fill="none"
+                      stroke={scoreTone.stroke}
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={strokeOffset}
+                    />
+                  </svg>
+                  <span className="absolute font-mono-legal text-xs font-bold text-[#f2efe8]">
+                    {riskReport.score}
+                  </span>
                 </div>
               </div>
             </div>
