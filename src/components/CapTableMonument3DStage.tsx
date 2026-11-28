@@ -74,7 +74,7 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    container.innerHTML = '';
+    container.replaceChildren();
     container.appendChild(renderer.domElement);
 
     // Swiss Law Library Daylight Illumination
