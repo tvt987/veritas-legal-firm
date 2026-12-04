@@ -19,6 +19,7 @@
   --burgundy-soft: rgba(127, 29, 45, 0.1);
   --emerald: #15803d;
   --emerald-soft: rgba(21, 128, 61, 0.11);
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
@@ -43,6 +44,7 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    overscroll-behavior: contain;
     font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
@@ -50,6 +52,7 @@
   }
 
   body {
+    overscroll-behavior: contain;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     overflow-x: clip;
@@ -106,5 +109,33 @@
   .print-article-block {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  main > section {
+    content-visibility: visible !important;
+  }
+}
+
+/* Wave 9 GPU Compositing, Silky Easing & Below-the-Fold Paint Containment */
+main > section:not(:first-of-type) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
+}
+
+.veritas-silk {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

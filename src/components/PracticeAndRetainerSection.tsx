@@ -87,6 +87,8 @@ export function PracticeAndRetainerSection({
                     ? 'Thư viện pháp lý và phòng trọng tài riêng của Veritas'
                     : 'Veritas law library and private arbitration atrium'
                 }
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-[#0c0d10] via-[#0c0d10]/30 to-transparent lg:block hidden" />

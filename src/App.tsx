@@ -33,6 +33,11 @@ import {
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { Footer } from './components/Footer';
+import { StudioShortcutLegend } from './components/StudioShortcutLegend';
+import {
+  STUDIO_EVENTS,
+  shouldIgnoreKeyboardEvent,
+} from './engines/studioRuntime';
 
 const ContractStudioSection = lazy(() =>
   import('./components/ContractStudioSection').then((m) => ({
@@ -127,6 +132,7 @@ export default function App() {
   );
   const [latestBooking, setLatestBooking] = useState<ConsultationBooking | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
 
   // Sync Tailwind dark class on <html>
   useEffect(() => {
@@ -141,6 +147,69 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+
+  // Wave 9 VIP Pro Studio Global Keyboard Shortcuts
+  useEffect(() => {
+    const sectionHotkeys: Record<string, string> = {
+      '1': 'top',
+      '2': 'contract-studio',
+      '3': 'redline-studio',
+      '4': 'cap-table-studio',
+      '5': 'consultation',
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShortcutLegendOpen((open) => (open ? false : open));
+        setVaultOpen((open) => (open ? false : open));
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        shouldIgnoreKeyboardEvent(
+          target,
+          e.key,
+          e.ctrlKey || e.metaKey || e.altKey
+        )
+      ) {
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutLegendOpen((open) => !open);
+        return;
+      }
+      const mappedSection = sectionHotkeys[e.key];
+      if (mappedSection) {
+        e.preventDefault();
+        if (mappedSection === 'top') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          document.getElementById(mappedSection)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }
+        return;
+      }
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.toggleSim));
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      if (lower === 'r') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.resetCamera));
+        return;
+      }
+      if (lower === 'l') {
+        e.preventDefault();
+        setLocale((prev) => (prev === 'vi' ? 'en' : 'vi'));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -346,6 +415,7 @@ export default function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         savedCount={savedDrafts.length}
         onOpenVault={() => setVaultOpen(true)}
+        onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
       />
 
       <main>
@@ -428,6 +498,12 @@ export default function App() {
       </main>
 
       <Footer locale={locale} />
+
+      <StudioShortcutLegend
+        open={shortcutLegendOpen}
+        locale={locale}
+        onClose={() => setShortcutLegendOpen(false)}
+      />
 
       {vaultOpen && (
         <Suspense fallback={null}>

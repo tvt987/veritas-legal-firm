@@ -18,6 +18,7 @@ interface HeaderProps {
   onToggleTheme: () => void;
   savedCount: number;
   onOpenVault: () => void;
+  onToggleShortcuts?: () => void;
 }
 
 export function Header({
@@ -29,6 +30,7 @@ export function Header({
   onToggleTheme,
   savedCount,
   onOpenVault,
+  onToggleShortcuts,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -131,6 +133,20 @@ export function Header({
               USD
             </button>
           </div>
+
+          {/* Keyboard Shortcuts Legend Pill */}
+          {onToggleShortcuts && (
+            <button
+              type="button"
+              data-testid="shortcut-legend-trigger"
+              onClick={onToggleShortcuts}
+              aria-label={locale === 'vi' ? 'Phím tắt Chambers (?)' : 'Chambers keyboard shortcuts (?)'}
+              title={locale === 'vi' ? 'Phím tắt Studio (?)' : 'Studio shortcuts (?)'}
+              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] font-mono-legal text-xs font-bold text-[#b88940] transition-colors hover:border-[#b88940] cursor-pointer"
+            >
+              ?
+            </button>
+          )}
 
           {/* Theme Toggle */}
           <button

@@ -15,6 +15,14 @@ import {
   type MonolithId,
   type PrefMode,
 } from '../engines/capTable3dEngine';
+import {
+  STUDIO_EVENTS,
+  clampFrameDelta,
+  createFpsTelemetryTracker,
+  createRafLifecycleController,
+  resolveMotionScale,
+  smoothExpAlpha,
+} from '../engines/studioRuntime';
 import type { Locale } from '../types/legal';
 import { ScaleIcon, ShieldCheckIcon } from './Icons';
 
@@ -27,8 +35,15 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
   const [prefMode, setPrefMode] = useState<PrefMode>('1x_np');
   const [selectedId, setSelectedId] = useState<MonolithId>('founders');
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('monument');
+  const [simPaused, setSimPaused] = useState<boolean>(false);
 
+  const stageRootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const simPausedRef = useRef<boolean>(false);
+  const reducedMotionRef = useRef<boolean>(false);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const fpsDotRef = useRef<HTMLSpanElement | null>(null);
+  const resetOrbitRef = useRef<(() => void) | null>(null);
 
   const waterfall = useMemo(
     () => computeWaterfall3dState(exitValuationM, prefMode),
@@ -44,6 +59,16 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
   useEffect(() => {
     stateRef.current = { waterfall, selectedId, cameraPreset };
   }, [waterfall, selectedId, cameraPreset]);
+
+  useEffect(() => {
+    simPausedRef.current = simPaused;
+    if (fpsTextRef.current && simPaused) {
+      fpsTextRef.current.textContent = locale === 'vi' ? 'TẠM DỪNG' : 'PAUSED';
+    }
+    if (fpsDotRef.current) {
+      fpsDotRef.current.style.backgroundColor = simPaused ? '#f59e0b' : '#4ade80';
+    }
+  }, [simPaused, locale]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -270,41 +295,87 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
     const colEmerald = new THREE.Color('#15803d');
     const colCrimson = new THREE.Color('#b91c1c');
     const camTarget = new THREE.Vector3(0, 2.25, 0);
+    const tmpBasePos = new THREE.Vector3();
     const targetCamPos = new THREE.Vector3();
     const targetLook = new THREE.Vector3();
 
     let rafId = 0;
     let prev = performance.now();
+    let simElapsedSec = 0;
+    const lifecycle = createRafLifecycleController(!document.hidden, true);
+    const fpsTracker = createFpsTelemetryTracker(500);
+
+    // Respect OS prefers-reduced-motion dynamically
+    const motionMql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    reducedMotionRef.current = motionMql ? motionMql.matches : false;
+    const handleReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    motionMql?.addEventListener?.('change', handleReducedMotionChange);
+
+    // Wire VIP Pro Studio Play/Pause (Space) & Reset Camera (R) hotkeys
+    resetOrbitRef.current = () => {
+      orbitYaw = 0;
+      setCameraPreset('monument');
+    };
+    const handleStudioToggleSim = () => {
+      setSimPaused((p) => !p);
+    };
+    const handleStudioResetCam = () => {
+      resetOrbitRef.current?.();
+    };
+    window.addEventListener(STUDIO_EVENTS.toggleSim, handleStudioToggleSim);
+    window.addEventListener(STUDIO_EVENTS.resetCamera, handleStudioResetCam);
 
     const animate = (now: number) => {
+      if (!lifecycle.shouldRun()) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - prev) / 1000);
+      const rawFrameMs = now - prev;
+      const dt = clampFrameDelta(now, prev, 0.05);
       prev = now;
+      const motionScale = resolveMotionScale(reducedMotionRef.current, simPausedRef.current);
+      const simDt = dt * motionScale;
+      simElapsedSec += simDt;
+
+      // Throttled 500ms Live FPS / Frame-Time update via DOM ref (zero 60Hz React re-renders)
+      const fpsSnap = fpsTracker.recordFrame(rawFrameMs, now);
+      if (fpsSnap && fpsTextRef.current && !simPausedRef.current) {
+        fpsTextRef.current.textContent = reducedMotionRef.current
+          ? `${fpsSnap.label} · RM`
+          : fpsSnap.label;
+      }
 
       const { waterfall: wf, selectedId: sel, cameraPreset: camId } = stateRef.current;
 
-      // Camera transition + user yaw orbit
+      // Frame-rate-independent smooth camera preset transition + user yaw orbit
       const camCfg = CAMERA_PRESETS.find((c) => c.id === camId) ?? CAMERA_PRESETS[0];
-      const basePos = new THREE.Vector3(...camCfg.position);
+      tmpBasePos.set(...camCfg.position);
       const cosY = Math.cos(orbitYaw);
       const sinY = Math.sin(orbitYaw);
       targetCamPos.set(
-        basePos.x * cosY + basePos.z * sinY,
-        basePos.y,
-        -basePos.x * sinY + basePos.z * cosY
+        tmpBasePos.x * cosY + tmpBasePos.z * sinY,
+        tmpBasePos.y,
+        -tmpBasePos.x * sinY + tmpBasePos.z * cosY
       );
       targetLook.set(...camCfg.target);
-      camera.position.lerp(targetCamPos, Math.min(1, dt * 4.5));
-      camTarget.lerp(targetLook, Math.min(1, dt * 4.5));
+      const camAlpha = smoothExpAlpha(5.0, dt);
+      camera.position.lerp(targetCamPos, camAlpha);
+      camTarget.lerp(targetLook, camAlpha);
       camera.lookAt(camTarget);
 
       // Crown elevation & spin
-      crownGroup.position.y += (wf.crownElevation - crownGroup.position.y) * Math.min(1, dt * 5);
-      crownGroup.rotation.y += dt * (wf.isToxicDoubleDip ? 1.4 : 0.55);
+      crownGroup.position.y += (wf.crownElevation - crownGroup.position.y) * smoothExpAlpha(5.2, dt);
+      crownGroup.rotation.y += simDt * (wf.isToxicDoubleDip ? 1.4 : 0.55);
       crownGroup.scale.setScalar(wf.crownScale);
 
       // Smoothly animate 5 monoliths
-      const lerpK = Math.min(1, dt * 6.5);
+      const lerpK = smoothExpAlpha(6.5, dt);
       let dIdx = 0;
       for (let i = 0; i < towerRefs.length; i += 1) {
         const ref = towerRefs[i];
@@ -327,7 +398,8 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
         const isSel = ref.id === sel;
         if (m.alertTone === 'crimson') {
           ref.commonMat.emissive.set('#b91c1c');
-          ref.commonMat.emissiveIntensity = 0.35 + Math.sin(now * 0.008) * 0.16;
+          ref.commonMat.emissiveIntensity =
+            0.35 + Math.sin(simElapsedSec * 8) * (reducedMotionRef.current ? 0.04 : 0.16);
         } else if (isSel) {
           ref.commonMat.emissive.set('#c6984a');
           ref.commonMat.emissiveIntensity = 0.32;
@@ -346,7 +418,7 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
               : colGold;
 
         for (let j = 0; j < CONDUITS_PER_TOWER; j += 1) {
-          dropPhases[dIdx] = (dropPhases[dIdx] + dt * speed) % 1;
+          dropPhases[dIdx] = (dropPhases[dIdx] + simDt * speed) % 1;
           const t = dropPhases[dIdx];
           const x = ref.xPos * t;
           const topY = crownGroup.position.y;
@@ -368,14 +440,80 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
       renderer.render(scene, camera);
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    const startLoop = () => {
+      if (!lifecycle.shouldRun() || rafId !== 0) return;
+      prev = performance.now();
+      fpsTracker.reset(prev);
+      rafId = window.requestAnimationFrame(animate);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fpsTextRef.current && !lifecycle.shouldRun()) {
+        fpsTextRef.current.textContent = 'IDLE · 0% GPU';
+      }
+    };
+
+    const syncLoopState = () => {
+      if (lifecycle.shouldRun()) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      lifecycle.setTabVisible(!document.hidden);
+      syncLoopState();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          lifecycle.setInViewport(entry.isIntersecting);
+          syncLoopState();
+        },
+        { threshold: 0.05 }
+      );
+      intersectionObserver.observe(stageRootRef.current ?? container);
+    }
+
+    syncLoopState();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      lifecycle.markDisposed();
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      intersectionObserver?.disconnect();
+      motionMql?.removeEventListener?.('change', handleReducedMotionChange);
+      window.removeEventListener(STUDIO_EVENTS.toggleSim, handleStudioToggleSim);
+      window.removeEventListener(STUDIO_EVENTS.resetCamera, handleStudioResetCam);
+      resetOrbitRef.current = null;
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      scene.traverse((obj) => {
+        if (
+          obj instanceof THREE.Mesh ||
+          obj instanceof THREE.Line ||
+          obj instanceof THREE.Points
+        ) {
+          obj.geometry?.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose());
+          } else {
+            obj.material?.dispose();
+          }
+        }
+      });
       plinthGeo.dispose();
       plinthMat.dispose();
       brassTrimGeo.dispose();
@@ -401,18 +539,51 @@ export default function CapTableMonument3DStage({ locale }: CapTableMonument3DSt
 
   return (
     <div
+      ref={stageRootRef}
       data-testid="veritas-3d-monument-stage"
       className="overflow-hidden rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] shadow-xl"
     >
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[#13151b] px-4 py-2.5 text-[#f2efe8]">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ScaleIcon className="h-4 w-4 text-[#d4a962]" />
           <span className="font-mono-legal text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d4a962]">
             {locale === 'vi'
               ? 'THÁP THÁC VỐN M&A 3D · THREE.JS v4.0'
               : '3D M&A CAP-TABLE WATERFALL · THREE.JS v4.0'}
           </span>
+
+          {/* Wave 9 Throttled 500ms Live FPS / Frame-Time Telemetry Pill (Zero 60Hz Re-renders) */}
+          <div
+            data-testid="stage-fps-pill"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#b88940]/35 bg-[#1b1f29] px-2 py-0.5 font-mono-legal text-[9.5px] font-semibold text-[#e6dfd1]"
+            title={locale === 'vi' ? 'Space: Dừng/Chạy · R: Đặt lại Camera' : 'Space: Pause/Play · R: Reset Camera'}
+          >
+            <span
+              ref={fpsDotRef}
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: simPaused ? '#f59e0b' : '#4ade80' }}
+            />
+            <span ref={fpsTextRef}>60 FPS · 16.7ms</span>
+            <button
+              type="button"
+              data-testid="stage-toggle-sim"
+              onClick={() => setSimPaused((p) => !p)}
+              aria-label={simPaused ? 'Resume 3D monument' : 'Pause 3D monument'}
+              className="ml-0.5 cursor-pointer rounded-sm border border-[#b88940]/40 bg-[#13151b] px-1 text-[8.5px] font-bold uppercase text-[#f2efe8] transition hover:border-[#d4a962]"
+            >
+              {simPaused ? (locale === 'vi' ? 'Chạy' : 'Play') : (locale === 'vi' ? 'Dừng' : 'Pause')}
+            </button>
+            <button
+              type="button"
+              data-testid="stage-reset-camera"
+              onClick={() => resetOrbitRef.current?.()}
+              aria-label={locale === 'vi' ? 'Đặt lại camera 3D (R)' : 'Reset 3D camera (R)'}
+              className="cursor-pointer rounded-sm border border-[#b88940]/40 bg-[#13151b] px-1 text-[8.5px] font-bold uppercase text-[#d4a962] transition hover:border-[#d4a962]"
+            >
+              R
+            </button>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {CAMERA_PRESETS.map((cam) => (
