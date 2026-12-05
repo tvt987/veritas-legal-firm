@@ -231,7 +231,7 @@ export function ContractRedlineStudio({ locale, onExportMemo }: ContractRedlineS
                   </div>
                 </div>
                 <div
-                  className={`mt-2 border-t pt-2 font-mono-legal text-[10px] truncate ${
+                  className={`mt-2 border-t pt-2 font-mono-legal text-[10px] leading-snug ${
                     active
                       ? 'border-white/15 text-[#faf8f3]/85'
                       : 'border-[var(--border-subtle)] text-[var(--ink-muted)]'

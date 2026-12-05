@@ -927,7 +927,7 @@ export function CapTableWaterfallStudio({
                       <span
                         className={`h-2.5 w-2.5 shrink-0 rounded-xs ${STAKEHOLDER_COLORS[row.id].dotClass}`}
                       />
-                      <span className="truncate">{row.label[locale]}</span>
+                      <span>{row.label[locale]}</span>
                     </div>
                     <div className="mt-1 flex items-baseline justify-between gap-1 font-mono-legal">
                       <span className="text-sm font-bold text-[var(--ink-primary)]">
@@ -940,7 +940,7 @@ export function CapTableWaterfallStudio({
                         )}
                       </span>
                     </div>
-                    <div className="mt-0.5 font-mono-legal text-[9px] text-[var(--ink-muted)] truncate">
+                    <div className="mt-0.5 font-mono-legal text-[9px] text-[var(--ink-muted)] leading-snug">
                       {row.shares.toLocaleString('en-US')} sh · {row.shareClass[locale]}
                     </div>
                   </div>

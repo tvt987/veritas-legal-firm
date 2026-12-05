@@ -612,7 +612,7 @@ export function ConsultationSection({
                         <div className="font-mono-legal font-semibold text-[#b88940]">
                           {b.matterCode} · {b.dateIso} {b.time}
                         </div>
-                        <div className="truncate text-[var(--ink-secondary)]">
+                        <div className="break-words text-[var(--ink-secondary)]">
                           {b.partnerName} · {b.clientName}
                         </div>
                       </div>

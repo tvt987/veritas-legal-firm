@@ -1,0 +1,1076 @@
+{
+  "schema_version": "11.0.0",
+  "project": "veritas-legal-firm",
+  "ma_waterfall_vectors": [
+    {
+      "id": "wf-zero",
+      "input": {
+        "exit_proceeds_usd": 0.0,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 0,
+        "exit_proceeds_usd": 0.0,
+        "total_payout_cents": 0,
+        "total_payout_usd": 0.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-debt-partial-cents",
+      "input": {
+        "exit_proceeds_usd": 2750000.37,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 275000037,
+        "exit_proceeds_usd": 2750000.37,
+        "total_payout_cents": 275000037,
+        "total_payout_usd": 2750000.37,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 275000037,
+            "payout_usd": 2750000.37,
+            "status": "DEBT_IMPAIRED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-15m-firesale",
+      "input": {
+        "exit_proceeds_usd": 15000000.0,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 1500000000,
+        "exit_proceeds_usd": 15000000.0,
+        "total_payout_cents": 1500000000,
+        "total_payout_usd": 15000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 1050000000,
+            "payout_usd": 10500000.0,
+            "status": "PREFERENCE_HELD"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 0,
+            "payout_usd": 0.0,
+            "status": "UNDERWATER"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-45m-nvca",
+      "input": {
+        "exit_proceeds_usd": 45000000.0,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 4500000000,
+        "exit_proceeds_usd": 45000000.0,
+        "total_payout_cents": 4500000000,
+        "total_payout_usd": 45000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 1600000000,
+            "payout_usd": 16000000.0,
+            "status": "PREFERENCE_HELD"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 1219230769,
+            "payout_usd": 12192307.69,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 246153846,
+            "payout_usd": 2461538.46,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 984615385,
+            "payout_usd": 9846153.85,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-65m-hero",
+      "input": {
+        "exit_proceeds_usd": 65000000.0,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 6500000000,
+        "exit_proceeds_usd": 65000000.0,
+        "total_payout_cents": 6500000000,
+        "total_payout_usd": 65000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 1600000000,
+            "payout_usd": 16000000.0,
+            "status": "PREFERENCE_HELD"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 1680769231,
+            "payout_usd": 16807692.31,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 553846154,
+            "payout_usd": 5538461.54,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 2215384615,
+            "payout_usd": 22153846.15,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-82m-odd-cents",
+      "input": {
+        "exit_proceeds_usd": 82450123.73,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 8245012373,
+        "exit_proceeds_usd": 82450123.73,
+        "total_payout_cents": 8245012373,
+        "total_payout_usd": 82450123.73,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 1600000000,
+            "payout_usd": 16000000.0,
+            "status": "PREFERENCE_HELD"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 2083464394,
+            "payout_usd": 20834643.94,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 822309596,
+            "payout_usd": 8223095.96,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 3289238383,
+            "payout_usd": 32892383.83,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-120m-clean-np",
+      "input": {
+        "exit_proceeds_usd": 120000000.0,
+        "regime": "clean_1x_np"
+      },
+      "expected": {
+        "exit_proceeds_cents": 12000000000,
+        "exit_proceeds_usd": 120000000.0,
+        "total_payout_cents": 12000000000,
+        "total_payout_usd": 120000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": true,
+        "series_a_converted": true,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 2541000000,
+            "payout_usd": 25410000.0,
+            "status": "CONVERTED_COMMON"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 2079000000,
+            "payout_usd": 20790000.0,
+            "status": "CONVERTED_COMMON"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 1386000000,
+            "payout_usd": 13860000.0,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 5544000000,
+            "payout_usd": 55440000.0,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-120m-toxic-2x",
+      "input": {
+        "exit_proceeds_usd": 120000000.0,
+        "regime": "toxic_2x_double_dip"
+      },
+      "expected": {
+        "exit_proceeds_cents": 12000000000,
+        "exit_proceeds_usd": 120000000.0,
+        "total_payout_cents": 12000000000,
+        "total_payout_usd": 120000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 4756500000,
+            "payout_usd": 47565000.0,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 2548500000,
+            "payout_usd": 25485000.0,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 849000000,
+            "payout_usd": 8490000.0,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 3396000000,
+            "payout_usd": 33960000.0,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-500m-unicorn",
+      "input": {
+        "exit_proceeds_usd": 500000000.0,
+        "regime": "nvca_standard"
+      },
+      "expected": {
+        "exit_proceeds_cents": 50000000000,
+        "exit_proceeds_usd": 500000000.0,
+        "total_payout_cents": 50000000000,
+        "total_payout_usd": 500000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": true,
+        "series_a_converted": true,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 10901000000,
+            "payout_usd": 109010000.0,
+            "status": "CONVERTED_COMMON"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 8919000000,
+            "payout_usd": 89190000.0,
+            "status": "CONVERTED_COMMON"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 5946000000,
+            "payout_usd": 59460000.0,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 23784000000,
+            "payout_usd": 237840000.0,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wf-500m-toxic",
+      "input": {
+        "exit_proceeds_usd": 500000000.0,
+        "regime": "toxic_2x_double_dip"
+      },
+      "expected": {
+        "exit_proceeds_cents": 50000000000,
+        "exit_proceeds_usd": 500000000.0,
+        "total_payout_cents": 50000000000,
+        "total_payout_usd": 500000000.0,
+        "conservation_error_usd": 0.0,
+        "series_b_converted": false,
+        "series_a_converted": false,
+        "vessels": [
+          {
+            "id": "senior_debt",
+            "payout_cents": 450000000,
+            "payout_usd": 4500000.0,
+            "status": "DEBT_SATISFIED"
+          },
+          {
+            "id": "series_b",
+            "payout_cents": 13116500000,
+            "payout_usd": 131165000.0,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "series_a",
+            "payout_cents": 9388500000,
+            "payout_usd": 93885000.0,
+            "status": "PARTICIPATING_UNCAPPED"
+          },
+          {
+            "id": "esop",
+            "payout_cents": 5409000000,
+            "payout_usd": 54090000.0,
+            "status": "COMMON_PRO_RATA"
+          },
+          {
+            "id": "founders",
+            "payout_cents": 21636000000,
+            "payout_usd": 216360000.0,
+            "status": "COMMON_PRO_RATA"
+          }
+        ]
+      }
+    }
+  ],
+  "redline_lcs_vectors": [
+    {
+      "id": "rl-xss-script-tag",
+      "input": {
+        "clause_id": "decree-13-cross-border",
+        "original_text": "Vendor notifies <script>alert(1)</script> Customer eventually after internal review.",
+        "revised_text": "Vendor notifies <img src=x onerror=alert(1)> Customer within 72 hours under Article 23 and files Article 24 DPIA and Article 25 TIA within 60 days."
+      },
+      "expected": {
+        "original_risk_score": 86,
+        "revised_risk_score": 10,
+        "risk_delta": -76,
+        "stats": {
+          "original_word_count": 8,
+          "revised_word_count": 24,
+          "equal_words": 3,
+          "deleted_words": 5,
+          "inserted_words": 21,
+          "change_ratio": 0.897
+        },
+        "tokens": [
+          {
+            "type": "equal",
+            "value": "Vendor"
+          },
+          {
+            "type": "equal",
+            "value": "notifies"
+          },
+          {
+            "type": "delete",
+            "value": "<script>alert(1)</script>"
+          },
+          {
+            "type": "insert",
+            "value": "<img"
+          },
+          {
+            "type": "insert",
+            "value": "src=x"
+          },
+          {
+            "type": "insert",
+            "value": "onerror=alert(1)>"
+          },
+          {
+            "type": "equal",
+            "value": "Customer"
+          },
+          {
+            "type": "delete",
+            "value": "eventually"
+          },
+          {
+            "type": "delete",
+            "value": "after"
+          },
+          {
+            "type": "delete",
+            "value": "internal"
+          },
+          {
+            "type": "delete",
+            "value": "review."
+          },
+          {
+            "type": "insert",
+            "value": "within"
+          },
+          {
+            "type": "insert",
+            "value": "72"
+          },
+          {
+            "type": "insert",
+            "value": "hours"
+          },
+          {
+            "type": "insert",
+            "value": "under"
+          },
+          {
+            "type": "insert",
+            "value": "Article"
+          },
+          {
+            "type": "insert",
+            "value": "23"
+          },
+          {
+            "type": "insert",
+            "value": "and"
+          },
+          {
+            "type": "insert",
+            "value": "files"
+          },
+          {
+            "type": "insert",
+            "value": "Article"
+          },
+          {
+            "type": "insert",
+            "value": "24"
+          },
+          {
+            "type": "insert",
+            "value": "DPIA"
+          },
+          {
+            "type": "insert",
+            "value": "and"
+          },
+          {
+            "type": "insert",
+            "value": "Article"
+          },
+          {
+            "type": "insert",
+            "value": "25"
+          },
+          {
+            "type": "insert",
+            "value": "TIA"
+          },
+          {
+            "type": "insert",
+            "value": "within"
+          },
+          {
+            "type": "insert",
+            "value": "60"
+          },
+          {
+            "type": "insert",
+            "value": "days."
+          }
+        ],
+        "resolved_warnings": [
+          "MISSING_72H_BREACH_WINDOW",
+          "MISSING_CROSS_BORDER_TIA",
+          "MISSING_DPIA_GOVERNANCE"
+        ]
+      }
+    },
+    {
+      "id": "rl-liability-supercap",
+      "input": {
+        "clause_id": "limitation-of-liability",
+        "original_text": "Vendor total liability shall never exceed 1 month of fees while Customer assumes uncapped liability.",
+        "revised_text": "Mutual cumulative liability is capped at 100% of twelve (12) months fees with a 200% super-cap for Decree 13 data breaches and uncapped solely for fraud, willful misconduct, and IP infringement."
+      },
+      "expected": {
+        "original_risk_score": 84,
+        "revised_risk_score": 5,
+        "risk_delta": -79,
+        "stats": {
+          "original_word_count": 15,
+          "revised_word_count": 31,
+          "equal_words": 4,
+          "deleted_words": 11,
+          "inserted_words": 27,
+          "change_ratio": 0.905
+        },
+        "tokens": [
+          {
+            "type": "delete",
+            "value": "Vendor"
+          },
+          {
+            "type": "delete",
+            "value": "total"
+          },
+          {
+            "type": "insert",
+            "value": "Mutual"
+          },
+          {
+            "type": "insert",
+            "value": "cumulative"
+          },
+          {
+            "type": "equal",
+            "value": "liability"
+          },
+          {
+            "type": "delete",
+            "value": "shall"
+          },
+          {
+            "type": "delete",
+            "value": "never"
+          },
+          {
+            "type": "delete",
+            "value": "exceed"
+          },
+          {
+            "type": "delete",
+            "value": "1"
+          },
+          {
+            "type": "delete",
+            "value": "month"
+          },
+          {
+            "type": "insert",
+            "value": "is"
+          },
+          {
+            "type": "insert",
+            "value": "capped"
+          },
+          {
+            "type": "insert",
+            "value": "at"
+          },
+          {
+            "type": "insert",
+            "value": "100%"
+          },
+          {
+            "type": "equal",
+            "value": "of"
+          },
+          {
+            "type": "insert",
+            "value": "twelve"
+          },
+          {
+            "type": "insert",
+            "value": "(12)"
+          },
+          {
+            "type": "insert",
+            "value": "months"
+          },
+          {
+            "type": "equal",
+            "value": "fees"
+          },
+          {
+            "type": "delete",
+            "value": "while"
+          },
+          {
+            "type": "delete",
+            "value": "Customer"
+          },
+          {
+            "type": "delete",
+            "value": "assumes"
+          },
+          {
+            "type": "insert",
+            "value": "with"
+          },
+          {
+            "type": "insert",
+            "value": "a"
+          },
+          {
+            "type": "insert",
+            "value": "200%"
+          },
+          {
+            "type": "insert",
+            "value": "super-cap"
+          },
+          {
+            "type": "insert",
+            "value": "for"
+          },
+          {
+            "type": "insert",
+            "value": "Decree"
+          },
+          {
+            "type": "insert",
+            "value": "13"
+          },
+          {
+            "type": "insert",
+            "value": "data"
+          },
+          {
+            "type": "insert",
+            "value": "breaches"
+          },
+          {
+            "type": "insert",
+            "value": "and"
+          },
+          {
+            "type": "equal",
+            "value": "uncapped"
+          },
+          {
+            "type": "delete",
+            "value": "liability."
+          },
+          {
+            "type": "insert",
+            "value": "solely"
+          },
+          {
+            "type": "insert",
+            "value": "for"
+          },
+          {
+            "type": "insert",
+            "value": "fraud,"
+          },
+          {
+            "type": "insert",
+            "value": "willful"
+          },
+          {
+            "type": "insert",
+            "value": "misconduct,"
+          },
+          {
+            "type": "insert",
+            "value": "and"
+          },
+          {
+            "type": "insert",
+            "value": "IP"
+          },
+          {
+            "type": "insert",
+            "value": "infringement."
+          }
+        ],
+        "resolved_warnings": [
+          "UNCAPPED_LIABILITY",
+          "SUBMARKET_CAP"
+        ]
+      }
+    }
+  ],
+  "pdpd_decree13_vectors": [
+    {
+      "id": "pdpd-compliant-72h-boundary",
+      "input": {
+        "organization_name": "Saigon Sovereign Capital JSC",
+        "role": "controller_and_processor",
+        "processes_sensitive_data": true,
+        "sensitive_data_categories": [
+          "financial"
+        ],
+        "cross_border_transfer": true,
+        "destination_countries": [
+          "Singapore"
+        ],
+        "data_subject_count": 180000,
+        "has_dpia_dossier": true,
+        "has_tia_dossier": true,
+        "breach_notification_sla_hours": 72,
+        "has_dpo_appointed": true,
+        "has_granular_consent": true,
+        "has_encryption_at_rest": true,
+        "processing_start_date": "2026-10-01"
+      },
+      "expected": {
+        "compliance_score": 97,
+        "risk_tier": "compliant",
+        "breach_sla_compliant": true,
+        "dpia_filing_deadline": "2026-11-30",
+        "tia_filing_deadline": "2026-11-30"
+      }
+    },
+    {
+      "id": "pdpd-noncompliant-73h-sla-despite-80-pts",
+      "input": {
+        "organization_name": "High Score Late SLA Ltd",
+        "role": "controller",
+        "processes_sensitive_data": false,
+        "cross_border_transfer": false,
+        "has_dpia_dossier": true,
+        "has_tia_dossier": false,
+        "breach_notification_sla_hours": 73,
+        "has_dpo_appointed": true,
+        "has_granular_consent": true,
+        "has_encryption_at_rest": true,
+        "processing_start_date": "2026-11-15"
+      },
+      "expected": {
+        "compliance_score": 80,
+        "risk_tier": "remediation_required",
+        "breach_sla_compliant": false,
+        "dpia_filing_deadline": "2027-01-14",
+        "tia_filing_deadline": null
+      }
+    },
+    {
+      "id": "pdpd-noncompliant-75pts-fast-sla",
+      "input": {
+        "organization_name": "Fast SLA Missing DPIA Co",
+        "role": "processor",
+        "processes_sensitive_data": false,
+        "cross_border_transfer": false,
+        "has_dpia_dossier": false,
+        "has_tia_dossier": false,
+        "breach_notification_sla_hours": 24,
+        "has_dpo_appointed": false,
+        "has_granular_consent": true,
+        "has_encryption_at_rest": true,
+        "processing_start_date": "2028-01-15"
+      },
+      "expected": {
+        "compliance_score": 75,
+        "risk_tier": "remediation_required",
+        "breach_sla_compliant": true,
+        "dpia_filing_deadline": "2028-03-15",
+        "tia_filing_deadline": null
+      }
+    },
+    {
+      "id": "pdpd-high-exposure",
+      "input": {
+        "organization_name": "Exposed CrossBorder Corp",
+        "role": "controller",
+        "processes_sensitive_data": true,
+        "sensitive_data_categories": [
+          "biometric",
+          "health"
+        ],
+        "cross_border_transfer": true,
+        "destination_countries": [
+          "United States"
+        ],
+        "data_subject_count": 250000,
+        "has_dpia_dossier": false,
+        "has_tia_dossier": false,
+        "breach_notification_sla_hours": 120,
+        "has_dpo_appointed": false,
+        "has_granular_consent": false,
+        "has_encryption_at_rest": false,
+        "processing_start_date": "2026-12-01"
+      },
+      "expected": {
+        "compliance_score": 2,
+        "risk_tier": "high_regulatory_exposure",
+        "breach_sla_compliant": false,
+        "dpia_filing_deadline": "2027-01-30",
+        "tia_filing_deadline": "2027-01-30"
+      }
+    }
+  ],
+  "idempotent_booking_sequence": [
+    {
+      "id": "book-1-created-201",
+      "idempotency_key": "vrt-golden-idem-0001",
+      "payload": {
+        "partner_id": "partner-quan",
+        "practice_area_id": "ma-due-diligence",
+        "date_iso": "2026-12-14",
+        "time_slot": "10:30",
+        "client_name": "Tran Minh Khoa",
+        "client_email": "khoa.tran@lotuscapital.vn",
+        "organization": "Lotus Sovereign Capital JSC",
+        "opposing_party": "Orion Industrial Holdings",
+        "confidentiality": "board-sensitive",
+        "matter_summary": "Series B cross-border M&A SPA & escrow waterfall."
+      },
+      "expected": {
+        "status_code": 201,
+        "idempotent_replay": false,
+        "matter_code": "VRT-2026-9371",
+        "slot_key": "partner-quan::2026-12-14::10:30",
+        "error_code": null
+      }
+    },
+    {
+      "id": "book-2-replay-200",
+      "idempotency_key": "vrt-golden-idem-0001",
+      "payload": {
+        "partner_id": "partner-quan",
+        "practice_area_id": "ma-due-diligence",
+        "date_iso": "2026-12-14",
+        "time_slot": "10:30",
+        "client_name": "Tran Minh Khoa",
+        "client_email": "khoa.tran@lotuscapital.vn",
+        "organization": "Lotus Sovereign Capital JSC",
+        "opposing_party": "Orion Industrial Holdings",
+        "confidentiality": "board-sensitive",
+        "matter_summary": "Series B cross-border M&A SPA & escrow waterfall."
+      },
+      "expected": {
+        "status_code": 200,
+        "idempotent_replay": true,
+        "matter_code": "VRT-2026-9371",
+        "slot_key": "partner-quan::2026-12-14::10:30",
+        "error_code": null
+      }
+    },
+    {
+      "id": "book-3-payload-mismatch-409",
+      "idempotency_key": "vrt-golden-idem-0001",
+      "payload": {
+        "partner_id": "partner-quan",
+        "practice_area_id": "ma-due-diligence",
+        "date_iso": "2026-12-14",
+        "time_slot": "15:30",
+        "client_name": "Tran Minh Khoa",
+        "client_email": "khoa.tran@lotuscapital.vn",
+        "organization": "Lotus Sovereign Capital JSC",
+        "opposing_party": "Orion Industrial Holdings",
+        "confidentiality": "board-sensitive",
+        "matter_summary": "Mutated slot on reused Idempotency-Key."
+      },
+      "expected": {
+        "status_code": 409,
+        "idempotent_replay": null,
+        "matter_code": null,
+        "slot_key": null,
+        "error_code": "PAYLOAD_MISMATCH"
+      }
+    },
+    {
+      "id": "book-4-conflict-seed-409",
+      "idempotency_key": "vrt-golden-idem-0002",
+      "payload": {
+        "partner_id": "partner-vy",
+        "practice_area_id": "tech-ip",
+        "date_iso": "2026-12-15",
+        "time_slot": "09:00",
+        "client_name": "Le Thu Ha",
+        "client_email": "ha.le@challenger.io",
+        "organization": "Challenger Systems Pte",
+        "opposing_party": "Apex Meridian Ventures JSC",
+        "confidentiality": "standard-privilege",
+        "matter_summary": "Dispute against seed represented client."
+      },
+      "expected": {
+        "status_code": 409,
+        "idempotent_replay": null,
+        "matter_code": null,
+        "slot_key": null,
+        "error_code": "CONFLICT_OF_INTEREST"
+      }
+    },
+    {
+      "id": "book-5-conflict-adverse-409",
+      "idempotency_key": "vrt-golden-idem-0003",
+      "payload": {
+        "partner_id": "partner-khang",
+        "practice_area_id": "cross-border-tax",
+        "date_iso": "2026-12-15",
+        "time_slot": "14:00",
+        "client_name": "David Chen",
+        "client_email": "d.chen@orionholdings.sg",
+        "organization": "Orion Industrial Holdings Ltd",
+        "opposing_party": null,
+        "confidentiality": "board-sensitive",
+        "matter_summary": "Prior adverse party attempting to retain firm."
+      },
+      "expected": {
+        "status_code": 409,
+        "idempotent_replay": null,
+        "matter_code": null,
+        "slot_key": null,
+        "error_code": "CONFLICT_OF_INTEREST"
+      }
+    },
+    {
+      "id": "book-6-slot-locked-409",
+      "idempotency_key": "vrt-golden-idem-0004",
+      "payload": {
+        "partner_id": "partner-quan",
+        "practice_area_id": "ma-due-diligence",
+        "date_iso": "2026-12-14",
+        "time_slot": "10:30",
+        "client_name": "Pham Quoc Bao",
+        "client_email": "bao@cleanenergy.vn",
+        "organization": "Mekong Clean Energy JSC",
+        "opposing_party": null,
+        "confidentiality": "standard-privilege",
+        "matter_summary": "Double-booked partner slot."
+      },
+      "expected": {
+        "status_code": 409,
+        "idempotent_replay": null,
+        "matter_code": null,
+        "slot_key": null,
+        "error_code": "SLOT_ALREADY_LOCKED"
+      }
+    }
+  ]
+}

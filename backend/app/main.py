@@ -11,6 +11,11 @@ from fastapi import FastAPI, Header, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from .cap_table_engine import compute_cap_table_waterfall
+from .five_vessel_engine import (
+    FiveVesselWaterfallRequest,
+    FiveVesselWaterfallResponse,
+    compute_five_vessel_waterfall,
+)
 from .models import (
     CapTableWaterfallRequest,
     CapTableWaterfallResponse,
@@ -124,7 +129,7 @@ class ConsultationRegistryStore:
                     raise HTTPException(
                         status_code=status.HTTP_409_CONFLICT,
                         detail={
-                            "code": "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+                            "code": "PAYLOAD_MISMATCH",
                             "message": (
                                 "Idempotency-Key was already used with a different booking payload. "
                                 "Generate a fresh Idempotency-Key for distinct consultation requests."
@@ -300,6 +305,17 @@ def run_cap_table_waterfall(payload: CapTableWaterfallRequest) -> CapTableWaterf
                 "message": str(exc),
             },
         ) from exc
+
+
+@app.post(
+    "/api/v1/corporate/five-vessel-waterfall",
+    response_model=FiveVesselWaterfallResponse,
+    tags=["Corporate M&A & Cap-Table"],
+)
+def run_five_vessel_waterfall(
+    payload: FiveVesselWaterfallRequest,
+) -> FiveVesselWaterfallResponse:
+    return compute_five_vessel_waterfall(payload)
 
 
 @app.post(

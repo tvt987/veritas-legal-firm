@@ -1,98 +1,35 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import type {
-  ClauseId,
-  ConfidentialityTier,
-  ConsultationBooking,
-  ContractDraftConfig,
-  ContractTemplateId,
-  Currency,
-  DeliverableId,
-  Locale,
-  PracticeAreaId,
-  RetainerEstimateInput,
-  SavedContractDraft,
-  ThemeMode,
-} from './types/legal';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  buildSavedDraftRecord,
-  createDefaultContractConfig,
-  evaluateContractRisk,
-  generateContractMarkdown,
-  getTemplateById,
-  LEGAL_CLAUSES,
-  loadSavedDrafts,
-  persistSavedDrafts,
-} from './engines/contractEngine';
-import {
-  estimateCorporateRetainer,
-  generateConsultationIcs,
-  loadLockedConsultations,
-  lockConsultationSlot,
-  persistLockedConsultations,
-} from './engines/retainer';
-import { Header } from './components/Header';
-import { HeroSection } from './components/HeroSection';
+  CounselHeroWorkbench,
+  type StagePerfSummary,
+} from './components/CounselHeroWorkbench';
 import { Footer } from './components/Footer';
+import { Header } from './components/Header';
 import { StudioShortcutLegend } from './components/StudioShortcutLegend';
 import {
-  STUDIO_EVENTS,
-  shouldIgnoreKeyboardEvent,
-} from './engines/studioRuntime';
+  solveFiveVesselWaterfall,
+  type FiveVesselId,
+  type FiveVesselRegime,
+} from './engines/fiveVesselWaterfallEngine';
+import { evaluatePdpdCompliance, type PdpdAuditResult } from './engines/pdpdEngine';
+import { STUDIO_EVENTS, shouldIgnoreKeyboardEvent } from './engines/studioRuntime';
+import type { ChambersLightingMode, CounselDeskTabId } from './stage3d/veritasChambersScene';
+import type { Currency, Locale, ThemeMode } from './types/legal';
 
-const ContractStudioSection = lazy(() =>
-  import('./components/ContractStudioSection').then((m) => ({
-    default: m.ContractStudioSection,
-  }))
-);
+const WorkbenchDeepSuite = lazy(() => import('./components/WorkbenchDeepSuite'));
 
-const ContractRedlineStudio = lazy(() => import('./components/ContractRedlineStudio'));
-
-const CapTableWaterfallStudio = lazy(() => import('./components/CapTableWaterfallStudio'));
-
-const PracticeAndRetainerSection = lazy(() =>
-  import('./components/PracticeAndRetainerSection').then((m) => ({
-    default: m.PracticeAndRetainerSection,
-  }))
-);
-
-const PartnersSection = lazy(() =>
-  import('./components/PartnersSection').then((m) => ({
-    default: m.PartnersSection,
-  }))
-);
-
-const ConsultationSection = lazy(() =>
-  import('./components/ConsultationSection').then((m) => ({
-    default: m.ConsultationSection,
-  }))
-);
-
-const SavedDraftsDrawer = lazy(() =>
-  import('./components/SavedDraftsDrawer').then((m) => ({
-    default: m.SavedDraftsDrawer,
-  }))
-);
-
-function SectionLoadingShell({ label }: { label: string }) {
-  return (
-    <div
-      className="no-print border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-14"
-      aria-busy="true"
-    >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-          <div className="font-mono-legal text-[11px] uppercase tracking-[0.18em] text-[var(--ink-muted)]">
-            {label}
-          </div>
-          <div className="mt-4 h-4 w-56 rounded bg-[var(--bg-elevated)]" />
-          <div className="mt-3 h-28 w-full rounded bg-[var(--bg-elevated)]/70" />
-        </div>
-      </div>
-    </div>
-  );
+function readInitialVaultCount(): number {
+  try {
+    const raw = window.localStorage.getItem('veritas_saved_drafts_v1');
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
 }
 
-function triggerTextFileDownload(filename: string, content: string, mimeType: string) {
+function triggerTextDownload(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -105,72 +42,158 @@ function triggerTextFileDownload(filename: string, content: string, mimeType: st
 }
 
 export default function App() {
-  const [locale, setLocale] = useState<Locale>('vi');
-  const [currency, setCurrency] = useState<Currency>('VND');
-  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [locale, setLocale] = useState<Locale>('en');
+  const [currency, setCurrency] = useState<Currency>('USD');
+  const [lightingMode, setLightingMode] = useState<ChambersLightingMode>('daylight');
+  const [cutawayActive, setCutawayActive] = useState<boolean>(false);
+  const [activeDeskTab, setActiveDeskTab] = useState<CounselDeskTabId>('waterfall');
+  const [conflictAlert, setConflictAlert] = useState<boolean>(false);
 
-  // Contract Studio state
-  const [contractConfig, setContractConfig] = useState<ContractDraftConfig>(() =>
-    createDefaultContractConfig('software-msa')
-  );
-  const [savedDrafts, setSavedDrafts] = useState<SavedContractDraft[]>(() => loadSavedDrafts());
+  // 5-Vessel M&A Cap-Table Waterfall state ($15M - $120M hero control, $0 - $500M engine)
+  const [exitProceedsM, setExitProceedsM] = useState<number>(65);
+  const [regime, setRegime] = useState<FiveVesselRegime>('nvca_standard');
+  const [selectedVessel, setSelectedVessel] = useState<FiveVesselId>('founders');
+  const [seriesBMult, setSeriesBMult] = useState<number | null>(null);
+  const [seriesAMult, setSeriesAMult] = useState<number | null>(null);
+  const [seriesACap, setSeriesACap] = useState<number | null>(null);
+
+  // Deferred deep workbench (Rule 5: <=4 eager T=0 chunks + 1 deferred workbench-deep chunk)
+  const [deepMounted, setDeepMounted] = useState<boolean>(false);
   const [vaultOpen, setVaultOpen] = useState<boolean>(false);
+  const [savedCount, setSavedCount] = useState<number>(() => readInitialVaultCount());
+  const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Corporate Fee & Retainer Estimator state
-  const [retainerInput, setRetainerInput] = useState<RetainerEstimateInput>({
-    practiceAreaId: 'ma-due-diligence',
-    engagementModel: 'fixed-project',
-    companyTier: 'scaleup',
-    deliverableIds: ['bilingual-redline'],
+  const [perfSummary, setPerfSummary] = useState<StagePerfSummary>({
+    fps: 60,
+    ms: 2.1,
+    tier: 'SW',
+    draws: 52,
+    tris: 38400,
+    losClear: true,
   });
 
-  // Consultation Locker state
-  const [consultPartnerId, setConsultPartnerId] = useState<string>('partner-quan');
-  const [consultPracticeId, setConsultPracticeId] = useState<PracticeAreaId>('ma-due-diligence');
-  const [lockedBookings, setLockedBookings] = useState<ConsultationBooking[]>(() =>
-    loadLockedConsultations()
+  const [pdpdAudit, setPdpdAudit] = useState<PdpdAuditResult>(() =>
+    evaluatePdpdCompliance({
+      organization_name: 'Saigon Sovereign Capital JSC',
+      role: 'controller_and_processor',
+      processes_sensitive_data: true,
+      sensitive_data_categories: ['financial'],
+      cross_border_transfer: true,
+      destination_countries: ['Singapore'],
+      data_subject_count: 180_000,
+      has_dpia_dossier: true,
+      has_tia_dossier: true,
+      breach_notification_sla_hours: 48,
+      has_dpo_appointed: true,
+      has_granular_consent: true,
+      has_encryption_at_rest: true,
+      processing_start_date: '2026-11-01',
+    }),
   );
-  const [latestBooking, setLatestBooking] = useState<ConsultationBooking | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
 
-  // Sync Tailwind dark class on <html>
+  const waterfall = useMemo(
+    () =>
+      solveFiveVesselWaterfall({
+        exit_proceeds_usd: exitProceedsM * 1_000_000,
+        regime,
+        series_b_multiple_override: seriesBMult,
+        series_a_multiple_override: seriesAMult,
+        series_a_cap_multiple_override: seriesACap,
+      }),
+    [exitProceedsM, regime, seriesBMult, seriesAMult, seriesACap],
+  );
+
+  const theme: ThemeMode = lightingMode === 'evening' ? 'dark' : 'light';
+
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
+    if (lightingMode === 'evening') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-  }, [theme]);
+  }, [lightingMode]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  // Wave 9 VIP Pro Studio Global Keyboard Shortcuts
+  // Mount deferred workbench-deep chunk cleanly as soon as user scrolls down
+  useEffect(() => {
+    if (deepMounted) return;
+    const onScroll = () => {
+      if (window.scrollY > 28) {
+        setDeepMounted(true);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [deepMounted]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((curr) => (curr === msg ? null : curr));
+    }, 3000);
+  }, []);
+
+  const handleExportToast = useCallback(
+    (filename: string, content: string, mimeType: string, toastText: string) => {
+      triggerTextDownload(filename, content, mimeType);
+      showToast(toastText);
+    },
+    [showToast],
+  );
+
+  const handleToggleLighting = useCallback(() => {
+    setLightingMode((prev) => (prev === 'daylight' ? 'evening' : 'daylight'));
+  }, []);
+
+  const handleToggleCutaway = useCallback(() => {
+    setCutawayActive((prev) => !prev);
+  }, []);
+
+  const handleTriggerDeepWorkbench = useCallback(() => {
+    setDeepMounted(true);
+    setCutawayActive(false);
+    setExitProceedsM(38);
+    setRegime('toxic_2x_double_dip');
+    setConflictAlert(true);
+    setActiveDeskTab('conflict');
+  }, []);
+
+  const handleJumpSection = useCallback((sectionId: string) => {
+    if (sectionId === 'top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setDeepMounted(true);
+    window.setTimeout(() => {
+      document.getElementById(sectionId)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 60);
+  }, []);
+
+  // Global Studio Keyboard Shortcuts (1-5 sections, Space pause, R reset, L locale, ? help)
   useEffect(() => {
     const sectionHotkeys: Record<string, string> = {
       '1': 'top',
-      '2': 'contract-studio',
-      '3': 'redline-studio',
-      '4': 'cap-table-studio',
+      '2': 'closing-rfc-brief',
+      '3': 'contract-studio',
+      '4': 'redline-studio',
       '5': 'consultation',
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShortcutLegendOpen((open) => (open ? false : open));
-        setVaultOpen((open) => (open ? false : open));
+        setShortcutLegendOpen(false);
+        setVaultOpen(false);
         return;
       }
       const target = e.target as HTMLElement | null;
-      if (
-        shouldIgnoreKeyboardEvent(
-          target,
-          e.key,
-          e.ctrlKey || e.metaKey || e.altKey
-        )
-      ) {
+      if (shouldIgnoreKeyboardEvent(target, e.key, e.ctrlKey || e.metaKey || e.altKey)) {
         return;
       }
       if (e.key === '?') {
@@ -178,17 +201,10 @@ export default function App() {
         setShortcutLegendOpen((open) => !open);
         return;
       }
-      const mappedSection = sectionHotkeys[e.key];
-      if (mappedSection) {
+      const mapped = sectionHotkeys[e.key];
+      if (mapped) {
         e.preventDefault();
-        if (mappedSection === 'top') {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        } else {
-          document.getElementById(mappedSection)?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start',
-          });
-        }
+        handleJumpSection(mapped);
         return;
       }
       if (e.code === 'Space' || e.key === ' ') {
@@ -209,200 +225,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    window.setTimeout(() => {
-      setToastMessage((curr) => (curr === msg ? null : curr));
-    }, 3200);
-  };
-
-  const activeTemplate = useMemo(
-    () => getTemplateById(contractConfig.templateId),
-    [contractConfig.templateId]
-  );
-
-  const riskReport = useMemo(() => evaluateContractRisk(contractConfig), [contractConfig]);
-
-  const retainerEstimate = useMemo(
-    () => estimateCorporateRetainer(retainerInput),
-    [retainerInput]
-  );
-
-  const handleChangeTemplate = (templateId: ContractTemplateId) => {
-    const tmpl = getTemplateById(templateId);
-    setContractConfig((prev) => ({
-      ...prev,
-      templateId,
-      contractValueVnd: tmpl.defaultValueVnd,
-      enabledClauses: [...tmpl.recommendedClauses],
-    }));
-  };
-
-  const handleUpdateContractConfig = (patch: Partial<ContractDraftConfig>) => {
-    setContractConfig((prev) => ({ ...prev, ...patch }));
-  };
-
-  const handleToggleClause = (clauseId: ClauseId) => {
-    setContractConfig((prev) => {
-      const exists = prev.enabledClauses.includes(clauseId);
-      const next = exists
-        ? prev.enabledClauses.filter((id) => id !== clauseId)
-        : [...prev.enabledClauses, clauseId];
-      return { ...prev, enabledClauses: next };
-    });
-  };
-
-  const handleApplyPreset = (preset: 'full' | 'recommended' | 'stress-test') => {
-    if (preset === 'full') {
-      setContractConfig((prev) => ({
-        ...prev,
-        enabledClauses: LEGAL_CLAUSES.map((c) => c.id),
-      }));
-      return;
-    }
-    if (preset === 'recommended') {
-      const tmpl = getTemplateById(contractConfig.templateId);
-      setContractConfig((prev) => ({
-        ...prev,
-        enabledClauses: [...tmpl.recommendedClauses],
-      }));
-      return;
-    }
-    setContractConfig((prev) => ({
-      ...prev,
-      enabledClauses: ['force_majeure', 'non_solicitation'],
-    }));
-  };
-
-  const handleSaveDraft = () => {
-    const record = buildSavedDraftRecord(contractConfig);
-    const updated = [record, ...savedDrafts];
-    setSavedDrafts(updated);
-    persistSavedDrafts(updated);
-    showToast(
-      locale === 'vi'
-        ? `Đã lưu bản nháp ${record.refCode} (Điểm bảo vệ: ${record.score}/100)`
-        : `Saved draft ${record.refCode} to Vault (Protection Score: ${record.score}/100)`
-    );
-  };
-
-  const handleDeleteDraft = (id: string) => {
-    const updated = savedDrafts.filter((d) => d.id !== id);
-    setSavedDrafts(updated);
-    persistSavedDrafts(updated);
-  };
-
-  const handleLoadDraft = (draft: SavedContractDraft) => {
-    setContractConfig({
-      ...draft.config,
-      enabledClauses: [...draft.config.enabledClauses],
-    });
-    showToast(
-      locale === 'vi'
-        ? `Đã nạp bản nháp ${draft.refCode} vào Contract Studio`
-        : `Loaded ${draft.refCode} into Contract Studio`
-    );
-  };
-
-  const handleDownloadMarkdown = (draftConfig = contractConfig) => {
-    const tmpl = getTemplateById(draftConfig.templateId);
-    const md = generateContractMarkdown(draftConfig, currency, locale);
-    const slug = `${tmpl.code.toLowerCase()}-${draftConfig.effectiveDate}.md`;
-    triggerTextFileDownload(slug, md, 'text/markdown');
-    showToast(
-      locale === 'vi'
-        ? `Đã xuất bản nháp song ngữ ${slug}`
-        : `Exported bilingual legal draft ${slug}`
-    );
-  };
-
-  const handleExportRedlineMemo = (
-    filename: string,
-    content: string,
-    mimeType: string,
-    toastText: string
-  ) => {
-    triggerTextFileDownload(filename, content, mimeType);
-    showToast(toastText);
-  };
-
-  const handlePrintPdf = () => {
-    window.print();
-  };
-
-  const handleUpdateRetainerInput = (patch: Partial<RetainerEstimateInput>) => {
-    setRetainerInput((prev) => ({ ...prev, ...patch }));
-  };
-
-  const handleToggleDeliverable = (id: DeliverableId) => {
-    setRetainerInput((prev) => {
-      const exists = prev.deliverableIds.includes(id);
-      return {
-        ...prev,
-        deliverableIds: exists
-          ? prev.deliverableIds.filter((d) => d !== id)
-          : [...prev.deliverableIds, id],
-      };
-    });
-  };
-
-  const handleProceedToConsultation = (
-    practiceId: PracticeAreaId,
-    partnerId: string,
-    _retainerVnd: number
-  ) => {
-    setConsultPracticeId(practiceId);
-    setConsultPartnerId(partnerId);
-    document.getElementById('consultation')?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const handleSelectPartnerForConsult = (partnerId: string, practiceId: PracticeAreaId) => {
-    setConsultPartnerId(partnerId);
-    setConsultPracticeId(practiceId);
-    setRetainerInput((prev) => ({ ...prev, practiceAreaId: practiceId }));
-    document.getElementById('consultation')?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const handleLockConsultation = (payload: {
-    dateIso: string;
-    time: string;
-    partnerId: string;
-    practiceAreaId: PracticeAreaId;
-    clientName: string;
-    clientEmail: string;
-    organization: string;
-    confidentiality: ConfidentialityTier;
-    ndaPreCleared: boolean;
-    includeVietQrRetainer: boolean;
-    retainerAmountVnd: number;
-    matterSummary: string;
-  }): { ok: true } | { ok: false; error: string } => {
-    const res = lockConsultationSlot(payload, lockedBookings);
-    if (!res.ok) {
-      return { ok: false, error: res.error };
-    }
-    setLockedBookings(res.updatedBookings);
-    persistLockedConsultations(res.updatedBookings);
-    setLatestBooking(res.booking);
-    showToast(
-      locale === 'vi'
-        ? `Đã khóa khung giờ ${res.booking.dateIso} ${res.booking.time} · Mã hồ sơ ${res.booking.matterCode}`
-        : `Locked slot ${res.booking.dateIso} ${res.booking.time} · Matter ${res.booking.matterCode}`
-    );
-    return { ok: true };
-  };
-
-  const handleDownloadIcs = (booking: ConsultationBooking) => {
-    const ics = generateConsultationIcs(booking, locale);
-    triggerTextFileDownload(`${booking.matterCode.toLowerCase()}-veritas.ics`, ics, 'text/calendar');
-    showToast(
-      locale === 'vi'
-        ? `Đã tải vé lịch ${booking.matterCode}.ics`
-        : `Downloaded calendar pass ${booking.matterCode}.ics`
-    );
-  };
+  }, [handleJumpSection]);
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] transition-colors duration-200">
@@ -412,89 +235,109 @@ export default function App() {
         currency={currency}
         onCurrencyChange={setCurrency}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        savedCount={savedDrafts.length}
-        onOpenVault={() => setVaultOpen(true)}
+        onToggleTheme={handleToggleLighting}
+        savedCount={savedCount}
+        onOpenVault={() => {
+          setDeepMounted(true);
+          setVaultOpen(true);
+        }}
+        onJumpSection={handleJumpSection}
         onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
       />
 
       <main>
-        <HeroSection
+        <CounselHeroWorkbench
           locale={locale}
-          activeTemplate={activeTemplate}
-          riskReport={riskReport}
+          exitProceedsM={exitProceedsM}
+          onExitProceedsMChange={setExitProceedsM}
+          regime={regime}
+          onRegimeChange={setRegime}
+          seriesBMult={seriesBMult}
+          onSeriesBMultChange={setSeriesBMult}
+          seriesAMult={seriesAMult}
+          onSeriesAMultChange={setSeriesAMult}
+          seriesACap={seriesACap}
+          onSeriesACapChange={setSeriesACap}
+          waterfall={waterfall}
+          selectedVessel={selectedVessel}
+          onSelectVessel={setSelectedVessel}
+          lightingMode={lightingMode}
+          onToggleLighting={handleToggleLighting}
+          cutawayActive={cutawayActive}
+          onToggleCutaway={handleToggleCutaway}
+          activeDeskTab={activeDeskTab}
+          onChangeDeskTab={setActiveDeskTab}
+          conflictAlert={conflictAlert}
+          onConflictAlertChange={setConflictAlert}
+          onTriggerDeepWorkbench={handleTriggerDeepWorkbench}
+          onTelemetryUpdate={setPerfSummary}
+          onPdpdAuditChange={setPdpdAudit}
         />
 
-        <Suspense fallback={<SectionLoadingShell label="Loading Bilingual Contract Studio..." />}>
-          <ContractStudioSection
-            locale={locale}
-            currency={currency}
-            config={contractConfig}
-            riskReport={riskReport}
-            onChangeTemplate={handleChangeTemplate}
-            onUpdateConfig={handleUpdateContractConfig}
-            onToggleClause={handleToggleClause}
-            onApplyPreset={handleApplyPreset}
-            onSaveDraft={handleSaveDraft}
-            onDownloadMarkdown={() => handleDownloadMarkdown(contractConfig)}
-            onPrintPdf={handlePrintPdf}
-          />
-        </Suspense>
-
-        <Suspense fallback={<SectionLoadingShell label="Loading Contract Redline Diff Studio..." />}>
-          <ContractRedlineStudio locale={locale} onExportMemo={handleExportRedlineMemo} />
-        </Suspense>
-
-        <Suspense
-          fallback={
-            <SectionLoadingShell label="Loading M&A Cap-Table Dilution & Liquidation Waterfall..." />
-          }
-        >
-          <CapTableWaterfallStudio
-            locale={locale}
-            currency={currency}
-            onExportMemo={handleExportRedlineMemo}
-          />
-        </Suspense>
-
-        <Suspense fallback={<SectionLoadingShell label="Loading Practice Desks & Fee Estimator..." />}>
-          <PracticeAndRetainerSection
-            locale={locale}
-            currency={currency}
-            input={retainerInput}
-            estimate={retainerEstimate}
-            onUpdateInput={handleUpdateRetainerInput}
-            onToggleDeliverable={handleToggleDeliverable}
-            onProceedToConsultation={handleProceedToConsultation}
-          />
-        </Suspense>
-
-        <Suspense fallback={<SectionLoadingShell label="Loading Senior Partner Directory..." />}>
-          <PartnersSection
-            locale={locale}
-            selectedPartnerId={consultPartnerId}
-            onSelectPartnerForConsult={handleSelectPartnerForConsult}
-          />
-        </Suspense>
-
-        <Suspense fallback={<SectionLoadingShell label="Loading Confidential Consultation Locker..." />}>
-          <ConsultationSection
-            locale={locale}
-            currency={currency}
-            selectedPartnerId={consultPartnerId}
-            selectedPracticeId={consultPracticeId}
-            retainerAmountVnd={retainerEstimate.retainerDeposit30Vnd}
-            lockedBookings={lockedBookings}
-            latestBooking={latestBooking}
-            onChangePartner={setConsultPartnerId}
-            onChangePractice={(pid) => {
-              setConsultPracticeId(pid);
-              setRetainerInput((prev) => ({ ...prev, practiceAreaId: pid }));
-            }}
-            onLockConsultation={handleLockConsultation}
-            onDownloadIcs={handleDownloadIcs}
-          />
-        </Suspense>
+        {deepMounted ? (
+          <Suspense
+            fallback={
+              <section className="no-print min-h-[820px] border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/55 py-12">
+                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                  <div className="rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] p-6 font-mono-legal text-xs text-[var(--ink-muted)]">
+                    {locale === 'vi'
+                      ? 'Đang nạp Hồ Sơ Khóa Sổ A4, Contract Studio & VietQR...'
+                      : 'Loading Closing Memo A4 Dossier, Contract Studio & VietQR Desk...'}
+                  </div>
+                </div>
+              </section>
+            }
+          >
+            <WorkbenchDeepSuite
+              locale={locale}
+              currency={currency}
+              waterfall={waterfall}
+              pdpdAudit={pdpdAudit}
+              perfSummary={perfSummary}
+              vaultOpen={vaultOpen}
+              onCloseVault={() => setVaultOpen(false)}
+              onSavedCountChange={setSavedCount}
+              onExportToast={handleExportToast}
+            />
+          </Suspense>
+        ) : (
+          <section
+            id="deep-workbench-preview"
+            className="no-print min-h-[820px] border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/55 py-10"
+          >
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] p-6 shadow-sm">
+                <div className="font-mono-legal text-[10px] font-bold uppercase tracking-[0.16em] text-[#9a7238]">
+                  MEMO-VRT-MNA-2026 ·{' '}
+                  {locale === 'vi'
+                    ? 'TỔ HỢP SOẠN THẢO HỢP ĐỒNG, REDLINE & KHÓA SỔ A4'
+                    : 'CLOSING MEMO A4 DOSSIER, BILINGUAL CONTRACT STUDIO & VIETQR'}
+                </div>
+                <h2 className="font-editorial mt-2 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
+                  {locale === 'vi'
+                    ? 'Cuộn xuống hoặc mở Bàn Pháp Chế Chuyên Sâu'
+                    : 'Scroll or Open Full Closing Memo & Bilingual Legal Suite'}
+                </h2>
+                <p className="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--ink-secondary)]">
+                  {locale === 'vi'
+                    ? 'Bao gồm Hồ sơ Khóa sổ A4 chuẩn Strict-CSP, Trình tạo Hợp đồng Song ngữ 8 điều khoản, Phòng đối chiếu Redline LCS toàn văn, Mô phỏng SAFE Post-Money và Khóa lịch Luật sư qua Techcombank VietQR.'
+                    : 'Includes the Strict-CSP Printable A4 Closing Memo & Architecture RFC Exporter, 8-Clause Bilingual Contract Builder, Full-Text LCS Redline Studio, Post-Money SAFE Dilution Matrix, and Techcombank VietQR Retainer Desk.'}
+                </p>
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setDeepMounted(true)}
+                    className="rounded bg-[#1e3a5f] px-4 py-2 font-mono-legal text-xs font-semibold text-[#f8f5ee] transition-colors hover:bg-[#9a7238] cursor-pointer"
+                  >
+                    {locale === 'vi'
+                      ? 'Mở Toàn Bộ Bàn Pháp Chế'
+                      : 'Mount Full Closing Suite'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
 
       <Footer locale={locale} />
@@ -505,27 +348,12 @@ export default function App() {
         onClose={() => setShortcutLegendOpen(false)}
       />
 
-      {vaultOpen && (
-        <Suspense fallback={null}>
-          <SavedDraftsDrawer
-            open={vaultOpen}
-            onClose={() => setVaultOpen(false)}
-            locale={locale}
-            currency={currency}
-            drafts={savedDrafts}
-            onLoadDraft={handleLoadDraft}
-            onDeleteDraft={handleDeleteDraft}
-            onExportDraftMarkdown={(draft) => handleDownloadMarkdown(draft.config)}
-          />
-        </Suspense>
-      )}
-
-      {/* Non-intrusive Executive Toast Notification */}
+      {/* Top-right transient toast (Rule 14: zero fixed bottom-dock overlap!) */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="no-print fixed bottom-5 right-5 z-50 max-w-sm rounded-md border border-[#b88940] bg-[#1e3a5f] px-4 py-3 text-xs font-medium text-[#faf8f3] shadow-2xl"
+          className="no-print fixed right-4 top-16 z-50 max-w-sm rounded border border-[#9a7238] bg-[#1e3a5f] px-4 py-2.5 text-xs font-medium text-[#f8f5ee] shadow-xl"
         >
           {toastMessage}
         </div>

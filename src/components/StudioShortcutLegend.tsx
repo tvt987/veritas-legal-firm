@@ -58,7 +58,7 @@ export function StudioShortcutLegend({
       aria-modal="false"
       aria-label={locale === 'vi' ? 'Phím tắt Veritas Chambers' : 'Veritas Chambers Keyboard Shortcuts'}
       data-testid="studio-shortcut-legend"
-      className="no-print fixed right-4 bottom-4 z-50 w-[min(92vw,375px)] rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)]/95 p-4 text-[var(--ink-primary)] shadow-2xl backdrop-blur-xl"
+      className="no-print fixed right-4 bottom-4 z-50 w-[min(92vw,375px)] rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] p-4 text-[var(--ink-primary)] shadow-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
         <div>

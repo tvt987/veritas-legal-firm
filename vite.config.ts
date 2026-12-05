@@ -9,40 +9,49 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     target: 'es2022',
+    modulePreload: {
+      polyfill: false,
+      resolveDependencies(_filename, deps) {
+        return deps.filter((dep) => !dep.includes('workbench-deep'));
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Rule 5: Normalize Windows backslashes to forward slashes first
+          const norm = id.split('\\').join('/');
+
+          if (norm.includes('/node_modules/three/') || norm.includes('/src/stage3d/')) {
+            return 'vendor-three';
+          }
+
           if (
-            id.includes('node_modules/three/') ||
-            id.includes('node_modules\\three\\')
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/scheduler/')
           ) {
-            return 'three';
+            return 'vendor-react';
           }
+
           if (
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/react-dom/') ||
-            id.includes('node_modules/scheduler/') ||
-            id.includes('node_modules\\react\\') ||
-            id.includes('node_modules\\react-dom\\') ||
-            id.includes('node_modules\\scheduler\\')
+            norm.includes('/node_modules/qrcode/') ||
+            norm.includes('/src/components/WorkbenchDeepSuite') ||
+            norm.includes('/src/components/ContractStudioSection') ||
+            norm.includes('/src/components/ContractRedlineStudio') ||
+            norm.includes('/src/components/CapTableWaterfallStudio') ||
+            norm.includes('/src/components/PracticeAndRetainerSection') ||
+            norm.includes('/src/components/PartnersSection') ||
+            norm.includes('/src/components/ConsultationSection') ||
+            norm.includes('/src/components/SavedDraftsDrawer') ||
+            norm.includes('/src/components/VietQrSvg') ||
+            norm.includes('/src/engines/interactiveArchitectureRfcExporter') ||
+            norm.includes('/src/engines/contractEngine') ||
+            norm.includes('/src/engines/capTableWaterfallEngine') ||
+            norm.includes('/src/engines/retainer')
           ) {
-            return 'react';
+            return 'workbench-deep';
           }
-          if (
-            id.includes('/src/engines/capTable3dEngine') ||
-            id.includes('\\src\\engines\\capTable3dEngine')
-          ) {
-            return 'cap-table-3d-engine';
-          }
-          if (
-            id.includes('/src/engines/capTableWaterfallEngine') ||
-            id.includes('\\src\\engines\\capTableWaterfallEngine')
-          ) {
-            return 'cap-table-engine';
-          }
-          if (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) {
-            return 'engines';
-          }
+
           return undefined;
         },
       },

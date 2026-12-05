@@ -11,7 +11,7 @@ import {
 
 const SOURCE_MODULES = import.meta.glob<string>(
   ['../../**/*.ts', '../../**/*.tsx', '!../../**/*.test.ts'],
-  { query: '?raw', eager: true, import: 'default' }
+  { query: '?raw', eager: true, import: 'default' },
 );
 
 const INDEX_HTML_MODULES = import.meta.glob<string>('../../../index.html', {
@@ -27,7 +27,7 @@ async function readTextAsset(relativePath: string): Promise<string> {
   return fsMod.readFileSync(new URL(relativePath, import.meta.url), 'utf-8');
 }
 
-describe('Wave 9 VIP Pro Ultra — Veritas Legal Studio Runtime & 60/120Hz Smoothness', () => {
+describe('Wave 11-13 AAA Hardening — Veritas Legal Chambers Runtime, Rules 1-14 & Security', () => {
   it('clamps frame delta cleanly across 60Hz, 120Hz, negative jumps & tab-switch spikes', () => {
     expect(clampFrameDelta(1016.67, 1000)).toBeCloseTo(0.01667, 4);
     expect(clampFrameDelta(1008.33, 1000)).toBeCloseTo(0.00833, 4);
@@ -80,55 +80,76 @@ describe('Wave 9 VIP Pro Ultra — Veritas Legal Studio Runtime & 60/120Hz Smoot
     expect(shouldIgnoreKeyboardEvent({ tagName: 'INPUT' }, 'r', false)).toBe(true);
     expect(shouldIgnoreKeyboardEvent({ tagName: 'TEXTAREA' }, '1', false)).toBe(true);
     expect(shouldIgnoreKeyboardEvent({ tagName: 'SELECT' }, 'l', false)).toBe(true);
-    expect(shouldIgnoreKeyboardEvent({ tagName: 'DIV', isContentEditable: true }, '?', false)).toBe(true);
+    expect(shouldIgnoreKeyboardEvent({ tagName: 'DIV', isContentEditable: true }, '?', false)).toBe(
+      true,
+    );
     expect(shouldIgnoreKeyboardEvent({ tagName: 'BODY' }, 'r', true)).toBe(true);
     expect(shouldIgnoreKeyboardEvent({ tagName: 'BUTTON' }, ' ', false)).toBe(true);
     expect(shouldIgnoreKeyboardEvent({ tagName: 'BODY' }, ' ', false)).toBe(false);
   });
 
-  it('enforces Wave 9 rAF visibilitychange + IntersectionObserver + reduced-motion + FPS pill + global hotkeys', () => {
+  it('enforces Wave 11-13 WebGL2 fenceSync, preserveDrawingBuffer:false, ClientPerfTelemetryGuard & 4 custom GLSL shaders', () => {
     const stageEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
-      file.endsWith('CapTableMonument3DStage.tsx')
+      file.endsWith('VeritasChambersStage3D.tsx'),
     );
     const stageSrc = stageEntry?.[1] ?? '';
+    expect(stageSrc).toContain('preserveDrawingBuffer: false');
+    expect(stageSrc).toContain('ClientPerfTelemetryGuard');
+    expect(stageSrc).toContain('skipFirstN: 5');
+    expect(stageSrc).toContain('fenceSync');
     expect(stageSrc).toContain('visibilitychange');
     expect(stageSrc).toContain('document.hidden');
     expect(stageSrc).toContain('IntersectionObserver');
     expect(stageSrc).toContain('threshold: 0.05');
     expect(stageSrc).toContain('prefers-reduced-motion: reduce');
-    expect(stageSrc).toContain('createFpsTelemetryTracker(500)');
     expect(stageSrc).toContain('stage-fps-pill');
-    expect(stageSrc).toContain('Math.min(window.devicePixelRatio || 1, 2)');
+    expect(stageSrc).toContain('heroLineOfSightClear');
 
-    const appEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
-      file.endsWith('App.tsx')
+    const shaderEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
+      file.endsWith('veritasShadersAndPbr.ts'),
     );
+    const shaderSrc = shaderEntry?.[1] ?? '';
+    expect(shaderSrc).toContain('LiquidGoldWaterfallGLSL');
+    expect(shaderSrc).toContain('CarraraMarbleVesselGLSL');
+    expect(shaderSrc).toContain('BronzeCrownAnisotropicGLSL');
+    expect(shaderSrc).toContain('SectionCutawayGLSL');
+
+    const appEntry = Object.entries(SOURCE_MODULES).find(([file]) => file.endsWith('App.tsx'));
     const appSrc = appEntry?.[1] ?? '';
     expect(appSrc).toContain("addEventListener('keydown'");
     expect(appSrc).toContain('STUDIO_EVENTS.toggleSim');
     expect(appSrc).toContain('STUDIO_EVENTS.resetCamera');
   });
 
-  it('enforces Wave 9 CSS smoothness rules & zero unsafe-eval CSP', async () => {
+  it('enforces Rule 11 (zero backdrop-blur), Rule 12 (overflow-x:clip, zero html scroll-trap) & strict OWASP CSP', async () => {
     const css = await readTextAsset('../../index.css');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(css).toContain('content-visibility: auto');
+    expect(css).toContain('overflow-x: clip');
+    expect(css).toContain('.scroll-contain');
     expect(css).toContain('overscroll-behavior: contain');
+    expect(css).not.toContain('scroll-behavior: smooth');
     expect(css).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
 
     const html = Object.values(INDEX_HTML_MODULES)[0] ?? '';
     expect(html).toContain('Content-Security-Policy');
     expect(html).not.toContain('unsafe-eval');
+    expect(html).not.toContain('fonts.googleapis.com');
+
+    for (const [file, content] of Object.entries(SOURCE_MODULES)) {
+      expect(content, `Banned backdrop-blur in ${file}`).not.toContain('backdrop-blur');
+    }
   });
 
-  it('ensures zero UI emojis/dingbats and decoding="async" on every img element', () => {
+  it('ensures zero UI emojis/dingbats, zero raw DOM HTML sinks, and decoding="async" on every img element', () => {
     const disallowedRe = /[\u2600-\u27BF\u{1F300}-\u{1FAFF}]/gu;
+    const rawHtmlProp = 'dangerouslySet' + 'InnerHTML';
     const hits: string[] = [];
     for (const [file, content] of Object.entries(SOURCE_MODULES)) {
       const matches = content.match(disallowedRe);
       if (matches) {
         hits.push(`${file}: ${matches.join(',')}`);
       }
+      expect(content, `Raw HTML sink banned in ${file}`).not.toContain(rawHtmlProp);
       if (file.endsWith('.tsx')) {
         const imgTags = content.match(/<img[\s\S]*?\/>/g) ?? [];
         for (const tag of imgTags) {

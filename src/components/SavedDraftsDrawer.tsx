@@ -27,7 +27,7 @@ export function SavedDraftsDrawer({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-xs"
+      className="no-print fixed inset-0 z-50 flex justify-end bg-black/75"
       role="dialog"
       aria-modal="true"
       aria-label={locale === 'vi' ? 'Kho Bản Nháp Hợp Đồng Đã Lưu' : 'Saved Contract Drafts Vault'}
@@ -90,7 +90,7 @@ export function SavedDraftsDrawer({
                       <div className="font-mono-legal text-[10px] uppercase tracking-wider text-[#b88940]">
                         {draft.refCode} · {tmpl.shortName[locale]}
                       </div>
-                      <div className="mt-0.5 truncate text-sm font-semibold text-[var(--ink-primary)]">
+                      <div className="mt-0.5 break-words text-sm font-semibold text-[var(--ink-primary)]">
                         {draft.title}
                       </div>
                     </div>

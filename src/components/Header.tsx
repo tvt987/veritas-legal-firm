@@ -18,6 +18,7 @@ interface HeaderProps {
   onToggleTheme: () => void;
   savedCount: number;
   onOpenVault: () => void;
+  onJumpSection: (sectionId: string) => void;
   onToggleShortcuts?: () => void;
 }
 
@@ -30,164 +31,164 @@ export function Header({
   onToggleTheme,
   savedCount,
   onOpenVault,
+  onJumpSection,
   onToggleShortcuts,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems = [
-    { href: '#contract-studio', label: locale === 'vi' ? 'Hợp Đồng' : 'Contracts' },
-    { href: '#redline-studio', label: locale === 'vi' ? 'Redline' : 'Redline' },
-    { href: '#cap-table-studio', label: locale === 'vi' ? 'Cap-Table' : 'Cap-Table' },
-    { href: '#practice-retainer', label: locale === 'vi' ? 'Lĩnh Vực' : 'Practice' },
-    { href: '#partners', label: locale === 'vi' ? 'Luật Sư' : 'Partners' },
-    { href: '#consultation', label: locale === 'vi' ? 'Tư Vấn' : 'Consult' },
+    { id: 'top', label: locale === 'vi' ? 'Phòng 3D' : '3D Chambers' },
+    { id: 'closing-rfc-brief', label: locale === 'vi' ? 'Hồ Sơ RFC' : 'Closing RFC' },
+    { id: 'contract-studio', label: locale === 'vi' ? 'Hợp Đồng' : 'Contracts' },
+    { id: 'redline-studio', label: locale === 'vi' ? 'Đối Chiếu' : 'Redline' },
+    { id: 'cap-table-studio', label: locale === 'vi' ? 'Cổ Phần' : 'Cap-Table' },
+    { id: 'consultation', label: locale === 'vi' ? 'Đặt Lịch' : 'Consult' },
   ];
 
+  // Rule 11: Crisp opaque architectural parchment / evening navy surface over WebGL2.
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-        {/* Brand Monogram & Wordmark */}
-        <a href="#top" className="flex shrink-0 items-center gap-2.5 group">
-          <VeritasCrestIcon className="h-9 w-9 shrink-0 text-[#b88940] transition-transform duration-300 group-hover:scale-105" />
+    <header className="no-print sticky top-0 z-40 border-b border-[var(--border-brass)] bg-[var(--bg-canvas)]">
+      <div className="mx-auto flex h-[52px] max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-4">
+        {/* Brand Crest & Wordmark */}
+        <button
+          type="button"
+          onClick={() => onJumpSection('top')}
+          className="flex shrink-0 items-center gap-2 text-left cursor-pointer"
+        >
+          <VeritasCrestIcon className="h-7 w-7 shrink-0 text-[#9a7238]" />
           <div className="leading-none">
-            <div className="font-editorial text-xl font-bold tracking-[0.16em] text-[var(--ink-primary)] whitespace-nowrap">
+            <div className="font-editorial text-lg font-bold tracking-[0.14em] text-[var(--ink-primary)]">
               VERITAS
             </div>
-            <div className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.16em] text-[var(--ink-muted)] hidden 2xl:block whitespace-nowrap">
-              {locale === 'vi' ? 'Luật Doanh Nghiệp & Hợp Đồng' : 'Corporate Law & Contract Studio'}
+            <div className="hidden text-[9px] font-mono-legal uppercase tracking-[0.12em] text-[var(--ink-muted)] xl:block">
+              {locale === 'vi' ? 'Phòng Đàm Phán M&A Tư Nhân' : 'Private M&A Chambers'}
             </div>
           </div>
-        </a>
+        </button>
 
-        {/* Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-4 xl:gap-5" aria-label="Primary Navigation">
+        {/* Desktop Compact Nav */}
+        <nav className="hidden lg:flex items-center gap-3 xl:gap-4" aria-label="Primary Navigation">
           {navItems.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className="whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--ink-secondary)] transition-colors hover:text-[#b88940]"
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onJumpSection(item.id)}
+              className="whitespace-nowrap font-mono-legal text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--ink-secondary)] transition-colors hover:text-[#9a7238] cursor-pointer"
             >
               {item.label}
-            </a>
+            </button>
           ))}
         </nav>
 
-        {/* Utility Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* Locale VI/EN */}
+        {/* Right Utility Controls */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Locale Switcher EN / VI */}
           <div
-            className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-mono-legal"
+            className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 font-mono-legal text-[10px]"
             role="group"
             aria-label="Language switcher"
           >
             <button
               type="button"
-              onClick={() => onLocaleChange('vi')}
-              className={`rounded-sm px-2 py-1 font-medium transition-colors cursor-pointer ${
-                locale === 'vi'
-                  ? 'bg-[#b88940] text-[#0c0d10]'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              VI
-            </button>
-            <button
-              type="button"
+              data-testid="locale-en-btn"
               onClick={() => onLocaleChange('en')}
-              className={`rounded-sm px-2 py-1 font-medium transition-colors cursor-pointer ${
+              className={`rounded-sm px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
                 locale === 'en'
-                  ? 'bg-[#b88940] text-[#0c0d10]'
+                  ? 'bg-[#9a7238] text-[#f8f5ee]'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               EN
             </button>
+            <button
+              type="button"
+              data-testid="locale-vi-btn"
+              onClick={() => onLocaleChange('vi')}
+              className={`rounded-sm px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                locale === 'vi'
+                  ? 'bg-[#9a7238] text-[#f8f5ee]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              VI
+            </button>
           </div>
 
-          {/* Currency VND/USD */}
+          {/* Currency Switcher USD / VND */}
           <div
-            className="hidden sm:inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-mono-legal"
+            className="hidden sm:inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 font-mono-legal text-[10px]"
             role="group"
             aria-label="Currency switcher"
           >
             <button
               type="button"
-              onClick={() => onCurrencyChange('VND')}
-              className={`rounded-sm px-2 py-1 font-medium transition-colors cursor-pointer ${
-                currency === 'VND'
-                  ? 'bg-[#1e3a5f] text-[#f8f6f1]'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              VNĐ
-            </button>
-            <button
-              type="button"
               onClick={() => onCurrencyChange('USD')}
-              className={`rounded-sm px-2 py-1 font-medium transition-colors cursor-pointer ${
+              className={`rounded-sm px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
                 currency === 'USD'
-                  ? 'bg-[#1e3a5f] text-[#f8f6f1]'
+                  ? 'bg-[#1e3a5f] text-[#f8f5ee]'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               USD
             </button>
+            <button
+              type="button"
+              onClick={() => onCurrencyChange('VND')}
+              className={`rounded-sm px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                currency === 'VND'
+                  ? 'bg-[#1e3a5f] text-[#f8f5ee]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              VND
+            </button>
           </div>
 
-          {/* Keyboard Shortcuts Legend Pill */}
+          {/* Shortcuts Legend (?) */}
           {onToggleShortcuts && (
             <button
               type="button"
               data-testid="shortcut-legend-trigger"
               onClick={onToggleShortcuts}
-              aria-label={locale === 'vi' ? 'Phím tắt Chambers (?)' : 'Chambers keyboard shortcuts (?)'}
-              title={locale === 'vi' ? 'Phím tắt Studio (?)' : 'Studio shortcuts (?)'}
-              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] font-mono-legal text-xs font-bold text-[#b88940] transition-colors hover:border-[#b88940] cursor-pointer"
+              aria-label={locale === 'vi' ? 'Phím tắt (?)' : 'Shortcuts (?)'}
+              className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] font-mono-legal text-xs font-bold text-[#9a7238] transition-colors hover:border-[#9a7238] cursor-pointer"
             >
               ?
             </button>
           )}
 
-          {/* Theme Toggle */}
+          {/* Daylight Chambers / Evening Salon Theme Toggle */}
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to archival light mode' : 'Switch to obsidian dark mode'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors hover:border-[#b88940] hover:text-[#b88940] cursor-pointer"
+            aria-label={theme === 'dark' ? 'Daylight mode' : 'Evening mode'}
+            className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors hover:border-[#9a7238] hover:text-[#9a7238] cursor-pointer"
           >
-            {theme === 'dark' ? <SunIcon className="h-4 w-4" /> : <MoonIcon className="h-4 w-4" />}
+            {theme === 'dark' ? <SunIcon className="h-3.5 w-3.5" /> : <MoonIcon className="h-3.5 w-3.5" />}
           </button>
 
-          {/* Saved Drafts Vault Button */}
+          {/* Saved Drafts Archive Button */}
           <button
             type="button"
             onClick={onOpenVault}
-            data-testid="open-vault-btn"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[var(--border-brass)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[#b88940] hover:text-[#b88940] cursor-pointer"
+            data-testid="open-drafts-btn"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[var(--border-brass)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--ink-primary)] transition-colors hover:border-[#9a7238] cursor-pointer"
           >
-            <BookmarkIcon className="h-3.5 w-3.5 shrink-0 text-[#b88940]" />
+            <BookmarkIcon className="h-3.5 w-3.5 shrink-0 text-[#9a7238]" />
             <span className="hidden md:inline">
-              {locale === 'vi' ? 'Bản Lưu' : 'Vault'}
+              {locale === 'vi' ? 'Bản Nháp' : 'Drafts'}
             </span>
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-[#b88940]/20 px-1 font-mono-legal text-[10px] font-semibold text-[#b88940]">
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-[#9a7238]/20 px-1 font-mono-legal text-[10px] font-semibold text-[#9a7238]">
               {savedCount}
             </span>
           </button>
 
-          {/* Book Counsel CTA (Desktop) */}
-          <a
-            href="#consultation"
-            className="hidden xl:inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded bg-[#b88940] px-3.5 text-xs font-semibold tracking-wide text-[#0c0d10] transition-colors hover:bg-[#cfa157]"
-          >
-            {locale === 'vi' ? 'Đặt Luật Sư' : 'Book Counsel'}
-          </a>
-
-          {/* Mobile Menu Trigger */}
+          {/* Mobile Nav Toggle */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Toggle navigation menu"
-            className="inline-flex lg:hidden h-8 w-8 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] cursor-pointer"
+            className="inline-flex lg:hidden h-7 w-7 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] cursor-pointer"
           >
             {mobileMenuOpen ? <XIcon className="h-4 w-4" /> : <MenuIcon className="h-4 w-4" />}
           </button>
@@ -196,43 +197,21 @@ export function Header({
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4">
-          <div className="flex flex-col gap-3">
+        <div className="lg:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-3">
+          <div className="grid grid-cols-2 gap-2">
             {navItems.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="py-1 text-sm font-medium text-[var(--ink-primary)] hover:text-[#b88940]"
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onJumpSection(item.id);
+                }}
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left font-mono-legal text-xs font-medium text-[var(--ink-primary)]"
               >
                 {item.label}
-              </a>
+              </button>
             ))}
-            <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
-              <span className="text-xs text-[var(--ink-muted)]">
-                {locale === 'vi' ? 'Tiền tệ hiển thị' : 'Display Currency'}
-              </span>
-              <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs font-mono-legal">
-                <button
-                  type="button"
-                  onClick={() => onCurrencyChange('VND')}
-                  className={`rounded-sm px-2.5 py-1 cursor-pointer ${
-                    currency === 'VND' ? 'bg-[#1e3a5f] text-white' : 'text-[var(--ink-secondary)]'
-                  }`}
-                >
-                  VNĐ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCurrencyChange('USD')}
-                  className={`rounded-sm px-2.5 py-1 cursor-pointer ${
-                    currency === 'USD' ? 'bg-[#1e3a5f] text-white' : 'text-[var(--ink-secondary)]'
-                  }`}
-                >
-                  USD
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}

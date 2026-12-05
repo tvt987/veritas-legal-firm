@@ -511,7 +511,7 @@ def test_consultation_booking_rejects_409_when_same_idempotency_key_reused_with_
         json=_sample_booking_payload(time_slot="14:00"),
     )
     assert mismatch.status_code == 409
-    assert mismatch.json()["detail"]["code"] == "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
+    assert mismatch.json()["detail"]["code"] == "PAYLOAD_MISMATCH"
 
 
 def test_consultation_booking_rejects_409_on_duplicate_partner_slot_with_new_key(

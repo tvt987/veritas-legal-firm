@@ -3,56 +3,54 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #faf8f3;
+  --bg-canvas: #f8f5ee;
   --bg-surface: #ffffff;
-  --bg-elevated: #f3efe4;
-  --bg-subtle: #e8e1d1;
+  --bg-elevated: #f1ecdf;
+  --bg-subtle: #e5decb;
   --ink-primary: #141a24;
-  --ink-secondary: #434b59;
-  --ink-muted: #666e7d;
-  --border-subtle: rgba(20, 26, 36, 0.12);
-  --border-brass: rgba(184, 137, 64, 0.38);
-  --brass: #b88940;
-  --brass-hover: #9f732e;
+  --ink-secondary: #3f4857;
+  --ink-muted: #616978;
+  --border-subtle: rgba(20, 26, 36, 0.13);
+  --border-brass: rgba(154, 114, 56, 0.42);
+  --brass: #9a7238;
+  --brass-hover: #835f2c;
   --oxford: #1e3a5f;
-  --burgundy: #7f1d2d;
-  --burgundy-soft: rgba(127, 29, 45, 0.1);
+  --burgundy: #b91c1c;
+  --burgundy-soft: rgba(185, 28, 28, 0.11);
   --emerald: #15803d;
-  --emerald-soft: rgba(21, 128, 61, 0.11);
+  --emerald-soft: rgba(21, 128, 61, 0.12);
   --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
-  --bg-canvas: #0c0d10;
-  --bg-surface: #13151b;
-  --bg-elevated: #191c24;
-  --bg-subtle: #20242f;
-  --ink-primary: #f2efe8;
-  --ink-secondary: #aba69b;
-  --ink-muted: #7c7970;
-  --border-subtle: rgba(242, 239, 232, 0.09);
-  --border-brass: rgba(184, 137, 64, 0.32);
-  --brass: #b88940;
-  --brass-hover: #cfa157;
+  --bg-canvas: #0d1320;
+  --bg-surface: #131b2c;
+  --bg-elevated: #182236;
+  --bg-subtle: #1f2b42;
+  --ink-primary: #f5f1e8;
+  --ink-secondary: #b7b1a4;
+  --ink-muted: #888479;
+  --border-subtle: rgba(245, 241, 232, 0.11);
+  --border-brass: rgba(200, 155, 60, 0.38);
+  --brass: #c89b3c;
+  --brass-hover: #ddb255;
   --oxford: #1e3a5f;
-  --burgundy: #f43f5e;
-  --burgundy-soft: rgba(244, 63, 94, 0.16);
-  --emerald: #15803d;
-  --emerald-soft: rgba(34, 197, 94, 0.14);
+  --burgundy: #ef4444;
+  --burgundy-soft: rgba(239, 68, 68, 0.16);
+  --emerald: #16a34a;
+  --emerald-soft: rgba(34, 197, 94, 0.15);
 }
 
 @layer base {
+  /* Rule 12: overflow-x: clip only; NEVER set scroll-behavior:smooth or overscroll-behavior:contain on html/body */
   html {
-    scroll-behavior: smooth;
-    overscroll-behavior: contain;
-    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     overflow-x: clip;
   }
 
   body {
-    overscroll-behavior: contain;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     overflow-x: clip;
@@ -60,12 +58,17 @@
   }
 }
 
+/* Inner scrollable drawers/boxes only (never on html/body) */
+.scroll-contain {
+  overscroll-behavior: contain;
+}
+
 .font-editorial {
-  font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  font-family: Cambria, 'Times New Roman', serif;
 }
 
 .font-mono-legal {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: 'Cascadia Mono', Consolas, ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -73,7 +76,7 @@
 .contract-paper {
   background-color: #fbf9f4;
   color: #16181f;
-  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(184, 137, 64, 0.25);
+  box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(154, 114, 56, 0.28);
 }
 
 /* Formal A4 Print Stylesheet */
@@ -110,16 +113,6 @@
     break-inside: avoid;
     page-break-inside: avoid;
   }
-
-  main > section {
-    content-visibility: visible !important;
-  }
-}
-
-/* Wave 9 GPU Compositing, Silky Easing & Below-the-Fold Paint Containment */
-main > section:not(:first-of-type) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 760px;
 }
 
 .veritas-silk {
@@ -127,10 +120,6 @@ main > section:not(:first-of-type) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto !important;
-  }
-
   *,
   *::before,
   *::after {

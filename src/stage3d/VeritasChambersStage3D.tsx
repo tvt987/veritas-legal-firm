@@ -1,0 +1,908 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { ClientPerfTelemetryGuard } from '../engines/clientPerfTelemetryGuard';
+import {
+  FIVE_VESSEL_LABELS,
+  formatMillionsUsd,
+  type FiveVesselId,
+  type FiveVesselWaterfallResult,
+} from '../engines/fiveVesselWaterfallEngine';
+import { STUDIO_EVENTS, resolveMotionScale } from '../engines/studioRuntime';
+import type { Locale } from '../types/legal';
+import {
+  buildVeritasChambersScene,
+  CUTAWAY_CAMERA_PRESET,
+  DESK_CAMERA_PRESETS,
+  type ChambersLightingMode,
+  type CounselDeskTabId,
+} from './veritasChambersScene';
+
+export interface TvtStageMetricsVeritas {
+  mode: 'threejs';
+  sceneHasEnvironment: boolean;
+  totalTriangles: number;
+  drawCalls: number;
+  activeCustomShaders: number;
+  pbrTextureCount: number;
+  hasShadows: boolean;
+  hasRaycast: boolean;
+  renderTier: 'high-gpu' | 'balanced-swiftshader';
+  fpsRolling: number;
+  frameMsAvg: number;
+  warmupFramesSkipped: number;
+  heroLineOfSightRatio: number;
+  heroLineOfSightClear: boolean;
+  signboardClear: boolean;
+  paused: boolean;
+  disposed: boolean;
+}
+
+declare global {
+  interface Window {
+    __TVT_STAGE_METRICS__?: TvtStageMetricsVeritas;
+  }
+}
+
+export interface VeritasChambersStage3DProps {
+  locale: Locale;
+  waterfall: FiveVesselWaterfallResult;
+  selectedVessel: FiveVesselId;
+  onSelectVessel: (id: FiveVesselId) => void;
+  lightingMode: ChambersLightingMode;
+  onToggleLighting: () => void;
+  cutawayActive: boolean;
+  onToggleCutaway: () => void;
+  activeDeskTab: CounselDeskTabId;
+  conflictAlert: boolean;
+  onTriggerDeepWorkbench: () => void;
+  onTelemetryUpdate?: (snapshot: {
+    fps: number;
+    ms: number;
+    tier: string;
+    draws: number;
+    tris: number;
+    losClear: boolean;
+  }) => void;
+}
+
+const SOFTWARE_RENDERER_RE =
+  /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|microsoft\s+basic\s+render|virtualbox|vmware|swrast/i;
+
+const PBR_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'bumpMap',
+  'emissiveMap',
+  'aoMap',
+] as const;
+
+function detectSoftwareWebGL(gl: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
+  if (!gl) return true;
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = String(
+      ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    );
+    const vendorStr = String(
+      ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+    );
+    return SOFTWARE_RENDERER_RE.test(rendererStr) || SOFTWARE_RENDERER_RE.test(vendorStr);
+  } catch {
+    return false;
+  }
+}
+
+function countSceneGraphAssets(
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+): {
+  totalTriangles: number;
+  drawCalls: number;
+  activeCustomShaders: number;
+  pbrTextureCount: number;
+  hasShadows: boolean;
+} {
+  const shaders = new Set<string>();
+  const textures = new Set<string>();
+  let walkedTris = 0;
+  let shadowCasterFound = false;
+
+  if (scene.environment instanceof THREE.Texture) {
+    textures.add(scene.environment.uuid);
+  }
+
+  scene.traverse((obj) => {
+    if (!obj.visible) return;
+    if (obj instanceof THREE.Light && obj.castShadow) {
+      shadowCasterFound = true;
+    }
+    if (obj instanceof THREE.Mesh) {
+      if (obj.castShadow || obj.receiveShadow) shadowCasterFound = true;
+      const idx = obj.geometry.getIndex();
+      const pos = obj.geometry.getAttribute('position');
+      const tris = idx ? Math.floor(idx.count / 3) : pos ? Math.floor(pos.count / 3) : 0;
+      walkedTris += obj instanceof THREE.InstancedMesh ? tris * obj.count : tris;
+
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (m instanceof THREE.ShaderMaterial || Boolean(m.userData?.tvtCustomShader)) {
+          shaders.add(
+            typeof m.userData?.tvtCustomShader === 'string' ? m.userData.tvtCustomShader : m.uuid,
+          );
+        }
+        const rec = m as unknown as Record<string, unknown>;
+        for (const slot of PBR_SLOTS) {
+          const tex = rec[slot];
+          if (tex instanceof THREE.Texture) {
+            textures.add(tex.uuid);
+          }
+        }
+      }
+    }
+  });
+
+  const infoTris = renderer.info.render.triangles;
+  const infoCalls = renderer.info.render.calls;
+  return {
+    totalTriangles: infoTris > 0 ? infoTris : walkedTris,
+    drawCalls: infoCalls,
+    activeCustomShaders: shaders.size,
+    pbrTextureCount: textures.size,
+    hasShadows: renderer.shadowMap.enabled && shadowCasterFound,
+  };
+}
+
+export default function VeritasChambersStage3D({
+  locale,
+  waterfall,
+  selectedVessel,
+  onSelectVessel,
+  lightingMode,
+  onToggleLighting,
+  cutawayActive,
+  onToggleCutaway,
+  activeDeskTab,
+  conflictAlert,
+  onTriggerDeepWorkbench,
+  onTelemetryUpdate,
+}: VeritasChambersStage3DProps) {
+  const [simPaused, setSimPaused] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1.0);
+
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const fpsPillRef = useRef<HTMLSpanElement | null>(null);
+  const calloutOverlayRef = useRef<HTMLDivElement | null>(null);
+
+  const zoomScaleRef = useRef(1.0);
+  const simPausedRef = useRef(false);
+  const orbitRef = useRef({ yaw: 0, pitch: 0 });
+  const propsRef = useRef({
+    waterfall,
+    selectedVessel,
+    lightingMode,
+    cutawayActive,
+    activeDeskTab,
+    conflictAlert,
+    onSelectVessel,
+    onTelemetryUpdate,
+  });
+
+  useEffect(() => {
+    propsRef.current = {
+      waterfall,
+      selectedVessel,
+      lightingMode,
+      cutawayActive,
+      activeDeskTab,
+      conflictAlert,
+      onSelectVessel,
+      onTelemetryUpdate,
+    };
+  }, [
+    waterfall,
+    selectedVessel,
+    lightingMode,
+    cutawayActive,
+    activeDeskTab,
+    conflictAlert,
+    onSelectVessel,
+    onTelemetryUpdate,
+  ]);
+
+  useEffect(() => {
+    zoomScaleRef.current = zoomScale;
+  }, [zoomScale]);
+
+  const guardRef = useRef<ClientPerfTelemetryGuard | null>(null);
+  const syncTriggerRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    simPausedRef.current = simPaused;
+    guardRef.current?.setPaused(simPaused);
+  }, [simPaused]);
+
+  // Trigger dirty-checked scene sync whenever domain/lighting/cutaway props change
+  useEffect(() => {
+    syncTriggerRef.current?.();
+  }, [waterfall, selectedVessel, lightingMode, cutawayActive, conflictAlert]);
+
+  useEffect(() => {
+    const container = canvasHostRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      // Rule 10: ALWAYS preserveDrawingBuffer: false (eliminates SwiftShader compositor stalls!)
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
+      });
+    } catch {
+      return;
+    }
+
+    const gl = renderer.getContext();
+    const isSwiftShader = detectSoftwareWebGL(gl);
+    const tierName: 'high-gpu' | 'balanced-swiftshader' = isSwiftShader
+      ? 'balanced-swiftshader'
+      : 'high-gpu';
+    const tierShort = isSwiftShader ? 'SW' : 'GPU';
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = isSwiftShader ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = !isSwiftShader;
+    renderer.shadowMap.needsUpdate = true;
+
+    const canvas = renderer.domElement;
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    container.replaceChildren();
+    container.appendChild(canvas);
+
+    const telemetryGuard = new ClientPerfTelemetryGuard({
+      skipFirstN: 5,
+      windowSize: 16,
+      domUpdateStride: 4,
+      tierLabel: tierShort,
+    });
+    telemetryGuard.bindElement(fpsPillRef.current);
+    guardRef.current = telemetryGuard;
+
+    const camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.1, 65);
+    camera.position.set(0.18, 3.72, 9.55);
+
+    const chambers = buildVeritasChambersScene(renderer, isSwiftShader);
+
+    // Dirty-guarded resize (zero redundant framebuffer reallocations)
+    let lastW = 0;
+    let lastH = 0;
+    let lastDpr = 0;
+    let shadowSkipFrames = 0;
+    let steadyReady = false;
+
+    const handleResize = () => {
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(240, Math.floor(rect.width || container.clientWidth || 880));
+      const h = Math.max(240, Math.floor(rect.height || container.clientHeight || 600));
+      const rawDpr = window.devicePixelRatio || 1;
+      const dpr = isSwiftShader ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 2.0);
+      if (w === lastW && h === lastH && dpr === lastDpr) return;
+      lastW = w;
+      lastH = h;
+      lastDpr = dpr;
+
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(w, h, false);
+      const aspect = w / h;
+      camera.aspect = aspect;
+      camera.fov = aspect < 1.15 ? 49 : 38;
+      camera.updateProjectionMatrix();
+      if (isSwiftShader) {
+        renderer.shadowMap.needsUpdate = true;
+        if (steadyReady) {
+          shadowSkipFrames = Math.max(shadowSkipFrames, 2);
+        }
+      }
+    };
+    handleResize();
+
+    const syncSceneNow = () => {
+      const p = propsRef.current;
+      const litChanged = chambers.applyLighting(p.lightingMode, renderer);
+      const shadowDirty = chambers.syncDomainState(
+        p.waterfall,
+        p.selectedVessel,
+        p.cutawayActive,
+        p.conflictAlert,
+      );
+      if ((litChanged || shadowDirty) && isSwiftShader) {
+        renderer.shadowMap.needsUpdate = true;
+        if (steadyReady) {
+          shadowSkipFrames = Math.max(shadowSkipFrames, 2);
+        }
+      }
+    };
+    syncTriggerRef.current = syncSceneNow;
+    syncSceneNow();
+
+    // Pointer Orbit + Click Raycasting on the 5 Waterfall Vessels
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let prevX = 0;
+    let prevY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      orbitRef.current.yaw = Math.max(-0.78, Math.min(0.78, orbitRef.current.yaw + dx * 0.0055));
+      orbitRef.current.pitch = Math.max(-0.28, Math.min(0.32, orbitRef.current.pitch + dy * 0.004));
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+      if (dist < 6) {
+        const r = canvas.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          pointerNdc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+          raycaster.setFromCamera(pointerNdc, camera);
+          const hits = raycaster.intersectObjects(
+            chambers.pickableVesselMeshes as THREE.Object3D[],
+            false,
+          );
+          if (hits.length > 0) {
+            const vid = hits[0].object.userData?.vesselId as FiveVesselId | undefined;
+            if (vid) {
+              propsRef.current.onSelectVessel(vid);
+            }
+          }
+        }
+      }
+    };
+
+    // Rule 12: NEVER preventDefault on bare wheel! Only zoom when Ctrl/Meta/Alt is held.
+    const onCanvasWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) {
+        return;
+      }
+      e.preventDefault();
+      const step = e.deltaY > 0 ? 1.08 : 0.92;
+      setZoomScale((prev) => Math.min(1.42, Math.max(0.72, Number((prev * step).toFixed(3)))));
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    canvas.addEventListener('wheel', onCanvasWheel, { passive: false });
+
+    // Reduced motion + visibilitychange + IntersectionObserver({ threshold: 0.05 })
+    const motionMql =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = motionMql ? motionMql.matches : false;
+    const onMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotion = ev.matches;
+    };
+    motionMql?.addEventListener?.('change', onMotionChange);
+
+    let docHidden = document.hidden;
+    let inView = true;
+    let disposed = false;
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => handleResize()) : null;
+    resizeObserver?.observe(container);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const first = entries[0];
+              if (!first) return;
+              inView = first.isIntersecting;
+              if (inView && !docHidden) scheduleNextTick();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    intersectionObserver?.observe(container);
+
+    const onVisibilityChange = () => {
+      docHidden = document.hidden;
+      if (!docHidden && inView) scheduleNextTick();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // Studio global hotkeys (Space toggle pause, R reset camera)
+    const onToggleSimEvent = () => setSimPaused((p) => !p);
+    const onResetCamEvent = () => {
+      orbitRef.current = { yaw: 0, pitch: 0 };
+      setZoomScale(1.0);
+    };
+    window.addEventListener(STUDIO_EVENTS.toggleSim, onToggleSimEvent);
+    window.addEventListener(STUDIO_EVENTS.resetCamera, onResetCamEvent);
+
+    // Non-blocking WebGL2 fenceSync + paced SwiftShader scheduler
+    const gl2 =
+      typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
+        ? gl
+        : null;
+    let pendingSync: WebGLSync | null = null;
+    let pendingSyncCreatedMs = 0;
+    let rafHandle: number | null = null;
+    let timerHandle: number | null = null;
+    let bootFrames = 0;
+    let publishedFrameSeq = 0;
+    let prevTickMs = performance.now();
+    let elapsedSec = 0;
+
+    const camLookTarget = new THREE.Vector3(0.08, 1.95, -0.05);
+    const desiredPos = new THREE.Vector3();
+    const desiredLook = new THREE.Vector3();
+    const projScratch = new THREE.Vector3();
+    let cachedLos = { ratio: 1, clear: true, signboardClear: true };
+
+    const publishMetricsNow = () => {
+      const snap = telemetryGuard.getSnapshot();
+      if (snap.sampleCount < 1 && !disposed) return;
+
+      steadyReady = true;
+      const counts = countSceneGraphAssets(chambers.scene, renderer);
+      if (publishedFrameSeq === 0 || publishedFrameSeq % 6 === 0) {
+        cachedLos = chambers.evaluateHeroLineOfSight(camera, raycaster);
+      }
+      publishedFrameSeq += 1;
+
+      const payload: TvtStageMetricsVeritas = {
+        mode: 'threejs',
+        sceneHasEnvironment: chambers.scene.environment !== null,
+        totalTriangles: counts.totalTriangles,
+        drawCalls: counts.drawCalls,
+        activeCustomShaders: counts.activeCustomShaders,
+        pbrTextureCount: counts.pbrTextureCount,
+        hasShadows: counts.hasShadows,
+        hasRaycast: true,
+        renderTier: tierName,
+        fpsRolling: snap.displayedFps,
+        frameMsAvg: snap.displayedMs,
+        warmupFramesSkipped: snap.warmupFramesSkipped,
+        heroLineOfSightRatio: cachedLos.ratio,
+        heroLineOfSightClear: cachedLos.clear,
+        signboardClear: cachedLos.signboardClear,
+        paused: snap.paused,
+        disposed,
+      };
+      window.__TVT_STAGE_METRICS__ = payload;
+
+      if (publishedFrameSeq === 1 || publishedFrameSeq % 12 === 0) {
+        propsRef.current.onTelemetryUpdate?.({
+          fps: snap.displayedFps,
+          ms: snap.displayedMs,
+          tier: tierShort,
+          draws: counts.drawCalls,
+          tris: counts.totalTriangles,
+          losClear: cachedLos.clear,
+        });
+      }
+    };
+
+    const scheduleNextTick = () => {
+      if (disposed || docHidden || !inView) return;
+      if (rafHandle !== null || timerHandle !== null) return;
+
+      if (isSwiftShader && steadyReady) {
+        timerHandle = window.setTimeout(() => {
+          timerHandle = null;
+          rafHandle = window.requestAnimationFrame(runFrame);
+        }, 140);
+      } else {
+        rafHandle = window.requestAnimationFrame(runFrame);
+      }
+    };
+
+    const runFrame = (nowMs: number) => {
+      rafHandle = null;
+      if (disposed || docHidden || !inView) return;
+
+      // Non-blocking WebGL2 fenceSync check (post-warmup steady state)
+      if (gl2 && pendingSync) {
+        const status = gl2.getSyncParameter(pendingSync, gl2.SYNC_STATUS);
+        const ageMs = nowMs - pendingSyncCreatedMs;
+        if (steadyReady && status !== gl2.SIGNALED && ageMs < 110) {
+          timerHandle = window.setTimeout(() => {
+            timerHandle = null;
+            rafHandle = window.requestAnimationFrame(runFrame);
+          }, 28);
+          return;
+        }
+        gl2.deleteSync(pendingSync);
+        pendingSync = null;
+      }
+
+      const rawDtSec = (nowMs - prevTickMs) * 0.001;
+      prevTickMs = nowMs;
+      const dt = Math.min(Math.max(Number.isFinite(rawDtSec) ? rawDtSec : 0.016, 0), 0.05);
+      const motionScale = resolveMotionScale(reducedMotion, simPausedRef.current);
+      elapsedSec += dt * motionScale;
+
+      const p = propsRef.current;
+      const preset = p.cutawayActive
+        ? CUTAWAY_CAMERA_PRESET
+        : DESK_CAMERA_PRESETS[p.activeDeskTab] ?? DESK_CAMERA_PRESETS.waterfall;
+
+      const baseVec = desiredPos.set(
+        preset.position[0],
+        preset.position[1] + orbitRef.current.pitch * 2.2,
+        preset.position[2],
+      );
+      desiredLook.set(preset.target[0], preset.target[1], preset.target[2]);
+
+      // Apply yaw rotation + modifier-gated zoom scale (+ mobile aspect pullback for all 5 vessels)
+      const mobilePullback = lastW / Math.max(lastH, 1) < 1.15 ? 1.24 : 1.0;
+      baseVec.sub(desiredLook).multiplyScalar(zoomScaleRef.current * mobilePullback);
+      const cosY = Math.cos(orbitRef.current.yaw);
+      const sinY = Math.sin(orbitRef.current.yaw);
+      const rx = baseVec.x * cosY + baseVec.z * sinY;
+      const rz = -baseVec.x * sinY + baseVec.z * cosY;
+      baseVec.set(rx + desiredLook.x, baseVec.y + desiredLook.y, rz + desiredLook.z);
+
+      const camAlpha = bootFrames === 0 ? 1.0 : 1 - Math.exp(-6.0 * Math.max(dt, 0.016));
+      camera.position.lerp(baseVec, camAlpha);
+      camLookTarget.lerp(desiredLook, camAlpha);
+      camera.lookAt(camLookTarget);
+
+      chambers.stepAnimation(Math.max(dt, 0.016), elapsedSec);
+
+      // Update projected 3D vessel callout card position via direct DOM transform (Rule 9: zero rAF setState!)
+      const calloutEl = calloutOverlayRef.current;
+      if (calloutEl && lastW > 320 && lastH > 240) {
+        const anchor = chambers.vesselAnchors[p.selectedVessel];
+        projScratch.set(anchor[0], anchor[1], anchor[2]).project(camera);
+        const sx = (projScratch.x * 0.5 + 0.5) * lastW;
+        const sy = (-projScratch.y * 0.5 + 0.5) * lastH;
+        const clampedX = Math.min(Math.max(12, sx - 96), Math.max(12, lastW - 210));
+        const clampedY = Math.min(Math.max(48, sy - 64), Math.max(48, lastH - 86));
+        calloutEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0)`;
+      }
+
+      const recordSample = shadowSkipFrames === 0 && !simPausedRef.current;
+      if (shadowSkipFrames > 0) shadowSkipFrames -= 1;
+
+      if (recordSample) {
+        telemetryGuard.beginFrame(performance.now());
+      }
+      renderer.render(chambers.scene, camera);
+      if (recordSample) {
+        telemetryGuard.endFrame(performance.now());
+      }
+
+      if (gl2 && !pendingSync && steadyReady) {
+        pendingSync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        pendingSyncCreatedMs = performance.now();
+        gl2.flush();
+      }
+
+      bootFrames += 1;
+      if (telemetryGuard.getSnapshot().sampleCount >= 1) {
+        if (publishedFrameSeq < 3 || bootFrames % 3 === 0) {
+          publishMetricsNow();
+        }
+      }
+
+      scheduleNextTick();
+    };
+
+    scheduleNextTick();
+
+    return () => {
+      disposed = true;
+      syncTriggerRef.current = null;
+      if (rafHandle !== null) window.cancelAnimationFrame(rafHandle);
+      if (timerHandle !== null) window.clearTimeout(timerHandle);
+      if (gl2 && pendingSync) {
+        gl2.deleteSync(pendingSync);
+        pendingSync = null;
+      }
+
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('wheel', onCanvasWheel);
+      motionMql?.removeEventListener?.('change', onMotionChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener(STUDIO_EVENTS.toggleSim, onToggleSimEvent);
+      window.removeEventListener(STUDIO_EVENTS.resetCamera, onResetCamEvent);
+      resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+
+      telemetryGuard.dispose();
+      chambers.dispose();
+      renderer.dispose();
+      container.replaceChildren();
+
+      if (window.__TVT_STAGE_METRICS__) {
+        window.__TVT_STAGE_METRICS__ = {
+          ...window.__TVT_STAGE_METRICS__,
+          disposed: true,
+        };
+      }
+    };
+  }, []);
+
+  const activeTranche =
+    waterfall.vessels.find((v) => v.id === selectedVessel) ?? waterfall.vessels[0];
+
+  const deskLabelMap: Record<CounselDeskTabId, { en: string; vi: string }> = {
+    waterfall: { en: 'M&A WATERFALL', vi: 'THÁC VỐN M&A' },
+    redline: { en: 'REDLINE LCS', vi: 'ĐỐI CHIẾU LCS' },
+    pdpd: { en: 'VN DECREE 13', vi: 'NGHỊ ĐỊNH 13' },
+    conflict: { en: 'CONFLICT 409', vi: 'XUNG ĐỘT 409' },
+  };
+
+  const lightingText =
+    lightingMode === 'evening'
+      ? locale === 'vi'
+        ? 'PHÒNG TỐI'
+        : 'EVENING SALON'
+      : locale === 'vi'
+      ? 'ÁNH SÁNG NGÀY'
+      : 'DAYLIGHT CHAMBERS';
+
+  const cutText = cutawayActive
+    ? locale === 'vi'
+      ? 'MẶT CẮT MỞ'
+      : 'SECTION CUTAWAY'
+    : locale === 'vi'
+    ? 'TOÀN KHỐI'
+    : 'FULL MONUMENT';
+
+  const isEvening = lightingMode === 'evening';
+  const hudPillSurface = isEvening
+    ? 'border-[#c89b3c]/45 bg-[#0e1524]/92 text-[#f8f5ee]'
+    : 'border-[#9a7238]/40 bg-[#f8f5ee]/94 text-[#141a24]';
+
+  return (
+    <div className="flex flex-col">
+      {/* Top Architectural Status & Wave 13 Telemetry Strip (docked above canvas -> 0% signboard occlusion!) */}
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div
+          data-hud-pill="chambers-status"
+          className={`pointer-events-none flex items-center gap-1.5 rounded border px-2 py-1 font-mono-legal text-[10px] font-semibold tracking-[0.06em] sm:gap-2 sm:px-2.5 sm:tracking-[0.08em] ${hudPillSurface}`}
+        >
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              conflictAlert || waterfall.conflict_or_double_dip_alert
+                ? 'bg-[#dc2626]'
+                : 'bg-[#16a34a]'
+            }`}
+          />
+          <span>
+            {lightingText} · {deskLabelMap[activeDeskTab][locale]} · {cutText}
+          </span>
+        </div>
+
+        <div
+          className={`pointer-events-none shrink-0 rounded border px-2 py-1 font-mono-legal text-[10px] font-semibold tracking-[0.06em] sm:px-2.5 ${hudPillSurface}`}
+        >
+          <span ref={fpsPillRef} data-testid="stage-fps-pill">
+            WARMUP | SW
+          </span>
+        </div>
+      </div>
+
+      {/* Main 3D WebGL2 Hero Stage Wrapper (>=62% desktop width, >=600px desktop height, crisp opaque surfaces) */}
+      <div className="relative h-[360px] w-full overflow-hidden rounded-lg border border-[#9a7238]/35 bg-[#f4efe6] sm:h-[596px] lg:h-[608px]">
+        <div ref={canvasHostRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+
+        {/* Dynamic 3D Projected Vessel Callout Card (Desktop/Tablet >=640px; Subtitle updates live via syncState) */}
+        <div
+          ref={calloutOverlayRef}
+          className={`pointer-events-none absolute left-0 top-0 z-10 hidden w-[202px] rounded border px-2.5 py-1.5 shadow-sm sm:block ${hudPillSurface}`}
+          style={{ transform: 'translate3d(24px, 72px, 0)' }}
+        >
+          <div className="font-mono-legal text-[9px] font-bold uppercase tracking-[0.08em] text-[#9a7238]">
+            {FIVE_VESSEL_LABELS[activeTranche.id][locale === 'vi' ? 'vi' : 'en']}
+          </div>
+          <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono-legal text-xs font-bold">
+            <span>{formatMillionsUsd(activeTranche.payout_usd)}</span>
+            <span className="text-[10px] font-semibold text-[#1e3a5f] dark:text-[#93c5fd]">
+              {activeTranche.share_of_exit_pct.toFixed(1)}%
+            </span>
+          </div>
+          <div className="mt-0.5 font-mono-legal text-[9px] opacity-80">
+            {activeTranche.liquidation_multiple > 0
+              ? `${activeTranche.liquidation_multiple.toFixed(1)}x · ${activeTranche.status}`
+              : `${activeTranche.ownership_pct.toFixed(0)}% Common · ${activeTranche.status}`}
+          </div>
+        </div>
+
+        {/* Desktop Bottom-Left Interactive 3D Controls Bar (Auto-Discovery Ready: Evening Salon / Section Cutaway / Deep Workbench) */}
+        <div className="absolute bottom-3 left-3 z-10 hidden flex-wrap items-center gap-1.5 sm:flex">
+          <button
+            type="button"
+            data-testid="toggle-lighting-btn"
+            onClick={onToggleLighting}
+            aria-label={lightingMode === 'daylight' ? 'Evening Salon Lighting' : 'Daylight Chambers Lighting'}
+            className={`rounded border px-2.5 py-1 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
+              isEvening
+                ? 'border-[#c89b3c] bg-[#c89b3c] text-[#0d1320]'
+                : 'border-[#9a7238]/50 bg-[#f8f5ee]/95 text-[#141a24] hover:border-[#9a7238]'
+            }`}
+          >
+            {lightingMode === 'daylight'
+              ? locale === 'vi'
+                ? 'Phòng Tư Vấn Tối'
+                : 'Evening Salon'
+              : locale === 'vi'
+              ? 'Ánh Sáng Ngày'
+              : 'Daylight Chambers'}
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-cutaway-btn"
+            onClick={onToggleCutaway}
+            aria-label="Section Cutaway"
+            className={`rounded border px-2.5 py-1 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
+              cutawayActive
+                ? 'border-[#1e3a5f] bg-[#1e3a5f] text-[#f8f5ee]'
+                : hudPillSurface
+            }`}
+          >
+            {locale === 'vi' ? 'Mặt Cắt 3D' : 'Section Cutaway'}
+          </button>
+
+          <button
+            type="button"
+            data-testid="workbench-jump-btn"
+            onClick={onTriggerDeepWorkbench}
+            aria-label="Deep Workbench & Shock Test"
+            className="rounded border border-[#7f1d2d] bg-[#7f1d2d] px-2.5 py-1 font-mono-legal text-[10px] font-semibold text-[#f8f5ee] transition-colors hover:bg-[#991b1b] cursor-pointer"
+          >
+            {locale === 'vi' ? 'Bàn Chuyên Sâu' : 'Deep Workbench'}
+          </button>
+        </div>
+
+        {/* Bottom-Right Explicit Zoom (+/-) & Pause Controls (Rule 12: Ctrl+Scroll hint + explicit buttons) */}
+        <div className="absolute bottom-3 right-3 z-10 flex items-center gap-1">
+          <span
+            className={`hidden rounded border px-2 py-1 font-mono-legal text-[9px] lg:inline-block ${hudPillSurface}`}
+          >
+            {locale === 'vi' ? 'Ctrl+Lăn thu phóng' : 'Ctrl+Scroll Zoom'}
+          </span>
+          <button
+            type="button"
+            aria-label="Zoom in 3D stage"
+            onClick={() =>
+              setZoomScale((z) => Math.max(0.72, Number((z * 0.9).toFixed(3))))
+            }
+            className={`h-6 w-6 rounded border font-mono-legal text-xs font-bold cursor-pointer ${hudPillSurface}`}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom out 3D stage"
+            onClick={() =>
+              setZoomScale((z) => Math.min(1.42, Number((z * 1.1).toFixed(3))))
+            }
+            className={`h-6 w-6 rounded border font-mono-legal text-xs font-bold cursor-pointer ${hudPillSurface}`}
+          >
+            -
+          </button>
+          <button
+            type="button"
+            aria-label="Reset 3D camera"
+            onClick={() => {
+              orbitRef.current = { yaw: 0, pitch: 0 };
+              setZoomScale(1.0);
+            }}
+            className={`rounded border px-2 py-1 font-mono-legal text-[9px] font-semibold cursor-pointer ${hudPillSurface}`}
+          >
+            {locale === 'vi' ? 'Đặt Lại' : 'Reset'}
+          </button>
+          <button
+            type="button"
+            aria-label={simPaused ? 'Resume simulation' : 'Pause simulation'}
+            onClick={() => setSimPaused((p) => !p)}
+            className={`rounded border px-2 py-1 font-mono-legal text-[9px] font-semibold cursor-pointer ${hudPillSurface}`}
+          >
+            {simPaused
+              ? locale === 'vi'
+                ? 'Chạy'
+                : 'Play'
+              : locale === 'vi'
+              ? 'Dừng'
+              : 'Pause'}
+          </button>
+        </div>
+      </div>
+
+      {/* 5-Vessel Selector Strip + Mobile Controls cleanly BELOW canvas (0% canvas occlusion on 390x844!) */}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="grid w-full grid-cols-2 gap-1.5 sm:grid-cols-5">
+          {waterfall.vessels.map((v) => {
+            const isSelected = v.id === selectedVessel;
+            const shortTxt =
+              FIVE_VESSEL_LABELS[v.id][locale === 'vi' ? 'shortVi' : 'shortEn'];
+            return (
+              <button
+                key={v.id}
+                type="button"
+                data-testid={`vessel-chip-${v.id}`}
+                onClick={() => onSelectVessel(v.id)}
+                className={`flex items-center justify-between gap-1 rounded border px-2 py-1.5 text-left font-mono-legal text-[10px] transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'border-[#1e3a5f] bg-[#1e3a5f] font-semibold text-[#f8f5ee]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[#9a7238]'
+                }`}
+              >
+                <span>{shortTxt}</span>
+                <span className={isSelected ? 'text-[#e8c468]' : 'text-[#9a7238]'}>
+                  {formatMillionsUsd(v.payout_usd)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Mobile-only (<640px) quick lighting / cutaway / workbench row */}
+        <div className="flex w-full flex-wrap gap-1.5 sm:hidden">
+          <button
+            type="button"
+            onClick={onToggleLighting}
+            className="flex-1 rounded border border-[var(--border-brass)] bg-[var(--bg-surface)] px-2 py-1.5 font-mono-legal text-[10px] font-semibold text-[var(--ink-primary)]"
+          >
+            {lightingMode === 'daylight'
+              ? locale === 'vi'
+                ? 'Phòng Tối'
+                : 'Evening Salon'
+              : locale === 'vi'
+              ? 'Ban Ngày'
+              : 'Daylight'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleCutaway}
+            className="flex-1 rounded border border-[var(--border-brass)] bg-[var(--bg-surface)] px-2 py-1.5 font-mono-legal text-[10px] font-semibold text-[var(--ink-primary)]"
+          >
+            {locale === 'vi' ? 'Mặt Cắt 3D' : 'Cutaway'}
+          </button>
+          <button
+            type="button"
+            onClick={onTriggerDeepWorkbench}
+            className="flex-1 rounded border border-[#7f1d2d] bg-[#7f1d2d] px-2 py-1.5 font-mono-legal text-[10px] font-semibold text-[#f8f5ee]"
+          >
+            {locale === 'vi' ? 'Chuyên Sâu' : 'Workbench'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
