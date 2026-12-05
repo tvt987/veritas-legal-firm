@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CounselHeroWorkbench,
   type StagePerfSummary,
@@ -119,16 +119,30 @@ export default function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  // Mount deferred workbench-deep chunk cleanly as soon as user scrolls down
+  // Wave 14 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-scroll settle mount via startTransition
   useEffect(() => {
     if (deepMounted) return;
+    let settleTimer = 0;
+    const prefetchTimer = window.setTimeout(() => {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      const run = () => { void import('./components/WorkbenchDeepSuite').catch(() => {}); };
+      if (ric) ric(run, { timeout: 2400 });
+      else run();
+    }, 1800);
     const onScroll = () => {
       if (window.scrollY > 28) {
-        setDeepMounted(true);
+        if (settleTimer) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+          startTransition(() => setDeepMounted(true));
+        }, 280);
       }
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.clearTimeout(prefetchTimer);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, [deepMounted]);
 
   const showToast = useCallback((msg: string) => {
