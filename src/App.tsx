@@ -28,6 +28,7 @@ import type { ChambersLightingMode, CounselDeskTabId } from './stage3d/veritasCh
 import type { Currency, Locale, ThemeMode } from './types/legal';
 
 const WorkbenchDeepSuite = lazy(() => import('./components/WorkbenchDeepSuite'));
+const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
 
 function readInitialVaultCount(): number {
   try {
@@ -343,6 +344,11 @@ export default function App() {
         }}
         onJumpSection={handleJumpSection}
         onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
+        docsTriggerSlot={
+          <Suspense fallback={null}>
+            <ProjectDocsDrawer locale={locale} />
+          </Suspense>
+        }
       />
 
       <main>

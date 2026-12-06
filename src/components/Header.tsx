@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Currency, Locale, ThemeMode } from '../types/legal';
 import {
   BookmarkIcon,
@@ -20,6 +20,7 @@ interface HeaderProps {
   onOpenVault: () => void;
   onJumpSection: (sectionId: string) => void;
   onToggleShortcuts?: () => void;
+  docsTriggerSlot?: ReactNode;
 }
 
 export function Header({
@@ -33,6 +34,7 @@ export function Header({
   onOpenVault,
   onJumpSection,
   onToggleShortcuts,
+  docsTriggerSlot,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -166,6 +168,9 @@ export function Header({
           >
             {theme === 'dark' ? <SunIcon className="h-3.5 w-3.5" /> : <MoonIcon className="h-3.5 w-3.5" />}
           </button>
+
+          {/* Project Docs & Engineering Dossier Drawer Trigger */}
+          {docsTriggerSlot}
 
           {/* Saved Drafts Archive Button */}
           <button
