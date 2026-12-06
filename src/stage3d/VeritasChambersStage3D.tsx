@@ -1,5 +1,15 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import {
+  CHAMBERS_PHASES,
+  createInitialChambersDirectorState,
+  getChambersPhaseMeta,
+  selectChambersPhase,
+  stepChambersDirector,
+  toggleChambersAutoCycle,
+  type ChambersDirectorState,
+  type ChambersPhaseId,
+} from '../engines/chambersActivityDirector';
 import { ClientPerfTelemetryGuard } from '../engines/clientPerfTelemetryGuard';
 import {
   FIVE_VESSEL_LABELS,
@@ -203,6 +213,8 @@ function VeritasChambersStage3DInner({
 }: VeritasChambersStage3DProps) {
   const [simPaused, setSimPaused] = useState(false);
   const [zoomScale, setZoomScale] = useState(1.0);
+  const [activePhase, setActivePhase] = useState<ChambersPhaseId>('brief_review');
+  const [autoCycle, setAutoCycle] = useState<boolean>(true);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const fpsPillRef = useRef<HTMLSpanElement | null>(null);
@@ -211,6 +223,9 @@ function VeritasChambersStage3DInner({
   const zoomScaleRef = useRef(1.0);
   const simPausedRef = useRef(false);
   const orbitRef = useRef({ yaw: 0, pitch: 0 });
+  const directorRef = useRef<ChambersDirectorState>(
+    createInitialChambersDirectorState('brief_review', true),
+  );
   const propsRef = useRef({
     waterfall,
     selectedVessel,
@@ -314,8 +329,8 @@ function VeritasChambersStage3DInner({
     telemetryGuard.bindElement(fpsPillRef.current);
     guardRef.current = telemetryGuard;
 
-    const camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.1, 65);
-    camera.position.set(0.18, 3.72, 9.55);
+    const camera = new THREE.PerspectiveCamera(39, 16 / 10, 0.1, 65);
+    camera.position.set(0.18, 3.84, 10.85);
 
     const chambers = buildVeritasChambersScene(renderer, isSwiftShader);
 
@@ -352,7 +367,7 @@ function VeritasChambersStage3DInner({
       renderer.setSize(w, h, false);
       const aspect = w / h;
       camera.aspect = aspect;
-      camera.fov = aspect < 1.15 ? 49 : 38;
+      camera.fov = aspect < 1.15 ? 49 : 39;
       camera.updateProjectionMatrix();
       renderer.shadowMap.needsUpdate = true;
       if (steadyReady) {
@@ -712,7 +727,18 @@ function VeritasChambersStage3DInner({
 
       const dt = Math.min(Math.max(Number.isFinite(rawDtSec) ? rawDtSec : 0.016, 0), 0.05);
       const motionScale = resolveMotionScale(reducedMotion, simPausedRef.current);
-      elapsedSec += dt * motionScale;
+      const effectiveDt = dt * motionScale;
+      elapsedSec += effectiveDt;
+
+      // Advance Living Chambers Activity Director cleanly (React state synced ONLY on phase switch)
+      if (effectiveDt > 0) {
+        const prevPhase = directorRef.current.phase;
+        const nextDirector = stepChambersDirector(directorRef.current, effectiveDt);
+        directorRef.current = nextDirector;
+        if (nextDirector.phase !== prevPhase) {
+          setActivePhase(nextDirector.phase);
+        }
+      }
 
       const p = propsRef.current;
       const preset = p.cutawayActive
@@ -740,7 +766,12 @@ function VeritasChambersStage3DInner({
       camLookTarget.lerp(desiredLook, camAlpha);
       camera.lookAt(camLookTarget);
 
-      chambers.stepAnimation(Math.max(dt, 0.016), elapsedSec);
+      chambers.stepAnimation(
+        Math.max(dt, 0.016),
+        elapsedSec,
+        directorRef.current.phase,
+        directorRef.current.phaseElapsedSec,
+      );
 
       // Update projected 3D vessel callout card position via direct DOM transform (Rule 9: zero rAF setState!)
       const calloutEl = calloutOverlayRef.current;
@@ -750,7 +781,7 @@ function VeritasChambersStage3DInner({
         const sx = (projScratch.x * 0.5 + 0.5) * lastW;
         const sy = (-projScratch.y * 0.5 + 0.5) * lastH;
         const clampedX = Math.min(Math.max(12, sx - 96), Math.max(12, lastW - 210));
-        const clampedY = Math.min(Math.max(48, sy - 64), Math.max(48, lastH - 86));
+        const clampedY = Math.min(Math.max(36, sy - 96), Math.max(36, lastH - 96));
         calloutEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0)`;
       }
 
@@ -848,6 +879,20 @@ function VeritasChambersStage3DInner({
     ? 'TOÀN KHỐI'
     : 'FULL MONUMENT';
 
+  const activePhaseMeta = getChambersPhaseMeta(activePhase);
+
+  const handleSelectPhase = (phaseId: ChambersPhaseId) => {
+    directorRef.current = selectChambersPhase(directorRef.current, phaseId, true);
+    setActivePhase(phaseId);
+    setAutoCycle(false);
+  };
+
+  const handleToggleAutoCycle = () => {
+    const next = toggleChambersAutoCycle(directorRef.current);
+    directorRef.current = next;
+    setAutoCycle(next.autoCycle);
+  };
+
   const isEvening = lightingMode === 'evening';
   const hudPillSurface = isEvening
     ? 'border-[#c89b3c]/45 bg-[#0e1524]/92 text-[#f8f5ee]'
@@ -859,7 +904,7 @@ function VeritasChambersStage3DInner({
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div
           data-hud-pill="chambers-status"
-          className={`pointer-events-none flex items-center gap-1.5 rounded border px-2 py-1 font-mono-legal text-[10px] font-semibold tracking-[0.06em] sm:gap-2 sm:px-2.5 sm:tracking-[0.08em] ${hudPillSurface}`}
+          className={`pointer-events-none flex min-w-0 items-center gap-1.5 rounded border px-2 py-1 font-mono-legal text-[10px] font-semibold tracking-[0.06em] sm:gap-2 sm:px-2.5 sm:tracking-[0.08em] ${hudPillSurface}`}
         >
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
@@ -868,7 +913,7 @@ function VeritasChambersStage3DInner({
                 : 'bg-[#16a34a]'
             }`}
           />
-          <span>
+          <span className="truncate">
             {lightingText} · {deskLabelMap[activeDeskTab][locale]} · {cutText}
           </span>
         </div>
@@ -883,7 +928,7 @@ function VeritasChambersStage3DInner({
       </div>
 
       {/* Main 3D WebGL2 Hero Stage Wrapper (>=62% desktop width, >=600px desktop height, crisp opaque surfaces) */}
-      <div className="relative h-[360px] w-full overflow-hidden rounded-lg border border-[#9a7238]/35 bg-[#f4efe6] sm:h-[596px] lg:h-[608px]">
+      <div className="relative h-[360px] w-full overflow-hidden rounded-lg border border-[#9a7238]/35 bg-[#f4efe6] sm:h-[596px] lg:h-[602px]">
         <div ref={canvasHostRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
         {/* Dynamic 3D Projected Vessel Callout Card (Desktop/Tablet >=640px; Subtitle updates live via syncState) */}
@@ -1007,6 +1052,102 @@ function VeritasChambersStage3DInner({
               ? 'Dừng'
               : 'Pause'}
           </button>
+        </div>
+      </div>
+
+      {/* Wave 18 Chambers Living Proceeding Bar (4 Clickable Choreography Phases + Auto-Cycle) */}
+      <div
+        data-testid="chambers-proceeding-bar"
+        className={`mt-2 rounded-lg border px-2.5 py-2 ${
+          isEvening
+            ? 'border-[#c89b3c]/40 bg-[#101829] text-[#f8f5ee]'
+            : 'border-[#9a7238]/38 bg-[#faf7f0] text-[#141a24]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#c89b3c]" />
+            <span className="shrink-0 font-mono-legal text-[10px] font-bold uppercase tracking-[0.10em] text-[#9a7238]">
+              {locale === 'vi' ? 'PHIÊN PHÒNG LUẬT SỐNG' : 'CHAMBERS PROCEEDING'}
+            </span>
+            <span className="hidden truncate font-mono-legal text-[10px] opacity-80 xl:inline">
+              · {locale === 'vi' ? activePhaseMeta.summaryVi : activePhaseMeta.summaryEn}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            data-testid="chambers-autocycle-btn"
+            aria-pressed={autoCycle}
+            onClick={handleToggleAutoCycle}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
+              autoCycle
+                ? 'border-[#9a7238] bg-[#9a7238] text-[#f8f5ee]'
+                : isEvening
+                ? 'border-[#c89b3c]/40 bg-[#182236] text-[#e7decb] hover:border-[#c89b3c]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[#9a7238]'
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              className="h-3 w-3 shrink-0"
+            >
+              <path d="M13 8a5 5 0 0 1-8.5 3.5" strokeLinecap="round" />
+              <path d="M3 8a5 5 0 0 1 8.5-3.5" strokeLinecap="round" />
+              <path d="M11.5 2.5v2.5H9" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M4.5 13.5V11H7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>
+              {locale === 'vi'
+                ? autoCycle
+                  ? 'Tự Động: BẬT'
+                  : 'Tự Động: TẮT'
+                : autoCycle
+                ? 'Auto-Cycle: ON'
+                : 'Auto-Cycle: OFF'}
+            </span>
+          </button>
+        </div>
+
+        <div
+          role="group"
+          aria-label={locale === 'vi' ? 'Các pha phiên tòa tư vấn' : 'Chambers proceeding phases'}
+          className="mt-1.5 grid w-full grid-cols-2 gap-1.5 sm:grid-cols-4"
+        >
+          {CHAMBERS_PHASES.map((phase) => {
+            const isActive = phase.id === activePhase;
+            return (
+              <button
+                key={phase.id}
+                type="button"
+                data-testid={`chambers-phase-${phase.id}`}
+                aria-pressed={isActive}
+                onClick={() => handleSelectPhase(phase.id)}
+                className={`flex min-w-0 items-center justify-between gap-1.5 rounded border px-2 py-1.5 text-left font-mono-legal text-[10px] transition-colors cursor-pointer ${
+                  isActive
+                    ? 'border-[#7f1d2d] bg-[#7f1d2d] font-semibold text-[#f8f5ee]'
+                    : isEvening
+                    ? 'border-[#c89b3c]/30 bg-[#152035] text-[#f5f1e8] hover:border-[#c89b3c]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[#9a7238]'
+                }`}
+              >
+                <span className="truncate">
+                  {locale === 'vi' ? phase.labelVi : phase.labelEn}
+                </span>
+                <span
+                  className={`shrink-0 text-[9px] font-bold ${
+                    isActive ? 'text-[#f3cf7a]' : 'text-[#9a7238]'
+                  }`}
+                >
+                  {phase.code}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

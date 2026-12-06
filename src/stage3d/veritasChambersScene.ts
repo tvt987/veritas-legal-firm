@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import type { ChambersPhaseId } from '../engines/chambersActivityDirector';
 import type {
   FiveVesselId,
   FiveVesselTranche,
   FiveVesselWaterfallResult,
 } from '../engines/fiveVesselWaterfallEngine';
+import { buildLivingChambersActors } from './livingChambersActors';
 import {
   createBronzeCrownAnisotropicMaterial,
   createCarraraMarbleVesselMaterial,
@@ -29,35 +31,35 @@ export interface CameraFramingPreset {
 export const DESK_CAMERA_PRESETS: Record<CounselDeskTabId, CameraFramingPreset> = {
   waterfall: {
     id: 'waterfall',
-    position: [0.18, 3.72, 9.55],
-    target: [0.08, 1.95, -0.05],
-    fov: 38,
+    position: [0.18, 3.84, 10.85],
+    target: [0.08, 1.76, 0.35],
+    fov: 39,
   },
   redline: {
     id: 'redline',
-    position: [-2.65, 3.55, 8.95],
-    target: [-0.45, 2.1, -0.1],
-    fov: 37,
+    position: [-2.70, 3.65, 9.95],
+    target: [-0.45, 1.88, 0.30],
+    fov: 38,
   },
   pdpd: {
     id: 'pdpd',
-    position: [2.45, 3.95, 9.15],
-    target: [0.25, 2.05, -0.1],
-    fov: 38,
+    position: [2.55, 3.95, 10.15],
+    target: [0.25, 1.88, 0.30],
+    fov: 39,
   },
   conflict: {
     id: 'conflict',
-    position: [-0.85, 4.35, 8.65],
-    target: [-0.55, 2.35, -0.15],
-    fov: 38,
+    position: [-0.85, 4.35, 9.75],
+    target: [-0.45, 2.08, 0.25],
+    fov: 39,
   },
 };
 
 export const CUTAWAY_CAMERA_PRESET: CameraFramingPreset = {
   id: 'cutaway',
-  position: [0.32, 2.95, 7.65],
-  target: [0.08, 1.78, 0.05],
-  fov: 37,
+  position: [0.32, 3.12, 8.75],
+  target: [0.08, 1.66, 0.35],
+  fov: 38,
 };
 
 interface VesselPlacementSpec {
@@ -105,7 +107,12 @@ export interface VeritasChambersSceneHandle {
     cutawayActive: boolean,
     conflictAlert: boolean,
   ): boolean;
-  stepAnimation(dt: number, elapsedSec: number): void;
+  stepAnimation(
+    dt: number,
+    elapsedSec: number,
+    phase?: ChambersPhaseId,
+    phaseElapsedSec?: number,
+  ): void;
   evaluateHeroLineOfSight(camera: THREE.Camera, raycaster: THREE.Raycaster): {
     ratio: number;
     clear: boolean;
@@ -204,8 +211,8 @@ export function buildVeritasChambersScene(
   keyLight.shadow.camera.far = 28;
   keyLight.shadow.camera.left = -7.2;
   keyLight.shadow.camera.right = 7.2;
-  keyLight.shadow.camera.top = 7.0;
-  keyLight.shadow.camera.bottom = -1.5;
+  keyLight.shadow.camera.top = 7.5;
+  keyLight.shadow.camera.bottom = -3.8;
   keyLight.shadow.bias = -0.0006;
   scene.add(keyLight);
 
@@ -664,6 +671,11 @@ export function buildVeritasChambersScene(
   }
 
   // -------------------------------------------------------------------------
+  // 5. Wave 18 Living Law Chambers Actors (Partner, Associate, Scales, Gavel)
+  // -------------------------------------------------------------------------
+  const livingActors = buildLivingChambersActors(scene, registry, textures, isSwiftShader);
+
+  // -------------------------------------------------------------------------
   // Dirty-Checked Lighting & Domain Sync Controllers
   // -------------------------------------------------------------------------
   let currentLighting: ChambersLightingMode | null = null;
@@ -708,6 +720,7 @@ export function buildVeritasChambersScene(
       rig.meniscusMat.uniforms.uEveningFactor.value = eveningFactor;
       rig.streamMat.uniforms.uEveningFactor.value = eveningFactor;
     }
+    livingActors.applyEveningFactor(eveningFactor);
 
     return true;
   };
@@ -720,6 +733,7 @@ export function buildVeritasChambersScene(
   ): boolean => {
     const alertVal = conflictAlert || waterfall.conflict_or_double_dip_alert ? 1.0 : 0.0;
     crownAnisoMat.uniforms.uSealCrimson.value = alertVal;
+    livingActors.applyConflictAlert(alertVal);
 
     const cutVal = cutawayActive ? 1.0 : 0.0;
     monumentCutawayMat.uniforms.uCutEnabled.value = cutVal;
@@ -772,7 +786,12 @@ export function buildVeritasChambersScene(
     return false;
   };
 
-  const stepAnimation = (dt: number, elapsedSec: number): void => {
+  const stepAnimation = (
+    dt: number,
+    elapsedSec: number,
+    phase: ChambersPhaseId = 'brief_review',
+    phaseElapsedSec = 0,
+  ): void => {
     const k = 1 - Math.exp(-7.5 * dt);
     crownAnisoMat.uniforms.uTime.value = elapsedSec;
     outerCrown.rotation.z = elapsedSec * 0.28;
@@ -803,6 +822,8 @@ export function buildVeritasChambersScene(
       rig.streamMesh.scale.set(1, tubeScale, tubeScale);
       rig.streamMesh.visible = rig.currentFlow > 0.05;
     }
+
+    livingActors.update(dt, elapsedSec, phase, phaseElapsedSec);
   };
 
   // -------------------------------------------------------------------------
