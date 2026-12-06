@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ClientPerfTelemetryGuard } from '../engines/clientPerfTelemetryGuard';
 import {
@@ -67,6 +67,54 @@ export interface VeritasChambersStage3DProps {
 
 const SOFTWARE_RENDERER_RE =
   /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|microsoft\s+basic\s+render|virtualbox|vmware|swrast/i;
+const INTEGRATED_GPU_RE =
+  /intel|iris|uhd|vega|radeon\s+graphics|apple\s+m/i;
+
+type GpuHardwareClass = 'software' | 'integrated' | 'discrete';
+
+let cachedGpuClass: GpuHardwareClass | null = null;
+
+function classifyGpuContext(
+  gl: WebGLRenderingContext | WebGL2RenderingContext | null,
+): GpuHardwareClass {
+  if (!gl) return 'software';
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = String(
+      ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    );
+    const vendorStr = String(
+      ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+    );
+    if (SOFTWARE_RENDERER_RE.test(rendererStr) || SOFTWARE_RENDERER_RE.test(vendorStr)) {
+      return 'software';
+    }
+    if (INTEGRATED_GPU_RE.test(rendererStr) || INTEGRATED_GPU_RE.test(vendorStr)) {
+      return 'integrated';
+    }
+    return 'discrete';
+  } catch {
+    return 'discrete';
+  }
+}
+
+function probeGpuClassBeforeInit(): GpuHardwareClass {
+  if (cachedGpuClass) return cachedGpuClass;
+  if (typeof document === 'undefined') return 'software';
+  try {
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 1;
+    probeCanvas.height = 1;
+    const gl =
+      (probeCanvas.getContext('webgl2') as WebGL2RenderingContext | null) ??
+      (probeCanvas.getContext('webgl') as WebGLRenderingContext | null);
+    cachedGpuClass = classifyGpuContext(gl);
+    return cachedGpuClass;
+  } catch {
+    cachedGpuClass = 'discrete';
+    return cachedGpuClass;
+  }
+}
 
 const PBR_SLOTS = [
   'map',
@@ -77,22 +125,6 @@ const PBR_SLOTS = [
   'emissiveMap',
   'aoMap',
 ] as const;
-
-function detectSoftwareWebGL(gl: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
-  if (!gl) return true;
-  try {
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const rendererStr = String(
-      ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
-    );
-    const vendorStr = String(
-      ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
-    );
-    return SOFTWARE_RENDERER_RE.test(rendererStr) || SOFTWARE_RENDERER_RE.test(vendorStr);
-  } catch {
-    return false;
-  }
-}
 
 function countSceneGraphAssets(
   scene: THREE.Scene,
@@ -155,7 +187,7 @@ function countSceneGraphAssets(
   };
 }
 
-export default function VeritasChambersStage3D({
+function VeritasChambersStage3DInner({
   locale,
   waterfall,
   selectedVessel,
@@ -233,11 +265,12 @@ export default function VeritasChambersStage3D({
     const container = canvasHostRef.current;
     if (!container) return;
 
+    const preGpuClass = probeGpuClassBeforeInit();
     let renderer: THREE.WebGLRenderer;
     try {
       // Rule 10: ALWAYS preserveDrawingBuffer: false (eliminates SwiftShader compositor stalls!)
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: preGpuClass !== 'software',
         alpha: false,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
@@ -247,7 +280,11 @@ export default function VeritasChambersStage3D({
     }
 
     const gl = renderer.getContext();
-    const isSwiftShader = detectSoftwareWebGL(gl);
+    const gpuClass = classifyGpuContext(gl);
+    cachedGpuClass = gpuClass;
+    const isSwiftShader = gpuClass === 'software';
+    const maxDpr =
+      gpuClass === 'software' ? 0.85 : gpuClass === 'integrated' ? 1.25 : 1.5;
     const tierName: 'high-gpu' | 'balanced-swiftshader' = isSwiftShader
       ? 'balanced-swiftshader'
       : 'high-gpu';
@@ -258,7 +295,7 @@ export default function VeritasChambersStage3D({
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = isSwiftShader ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    renderer.shadowMap.autoUpdate = !isSwiftShader;
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
 
     const canvas = renderer.domElement;
@@ -282,35 +319,44 @@ export default function VeritasChambersStage3D({
 
     const chambers = buildVeritasChambersScene(renderer, isSwiftShader);
 
-    // Dirty-guarded resize (zero redundant framebuffer reallocations)
+    // Cached bounding rect + dirty-guarded resize + hardware adaptive DPR step-down
     let lastW = 0;
     let lastH = 0;
-    let lastDpr = 0;
+    let currentDpr = 0;
+    let dprCeiling = maxDpr;
+    let slowGpuFrames = 0;
     let shadowSkipFrames = 0;
     let steadyReady = false;
+    let cachedRect = { left: 0, top: 0, width: 0, height: 0 };
+
+    const refreshCachedRect = () => {
+      const r = canvas.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        cachedRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      }
+    };
 
     const handleResize = () => {
       const rect = container.getBoundingClientRect();
       const w = Math.max(240, Math.floor(rect.width || container.clientWidth || 880));
       const h = Math.max(240, Math.floor(rect.height || container.clientHeight || 600));
       const rawDpr = window.devicePixelRatio || 1;
-      const dpr = isSwiftShader ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 2.0);
-      if (w === lastW && h === lastH && dpr === lastDpr) return;
+      const targetDpr = Math.min(rawDpr, dprCeiling);
+      cachedRect = { left: rect.left, top: rect.top, width: w, height: h };
+      if (w === lastW && h === lastH && Math.abs(targetDpr - currentDpr) < 1e-3) return;
       lastW = w;
       lastH = h;
-      lastDpr = dpr;
+      currentDpr = targetDpr;
 
-      renderer.setPixelRatio(dpr);
+      renderer.setPixelRatio(currentDpr);
       renderer.setSize(w, h, false);
       const aspect = w / h;
       camera.aspect = aspect;
       camera.fov = aspect < 1.15 ? 49 : 38;
       camera.updateProjectionMatrix();
-      if (isSwiftShader) {
-        renderer.shadowMap.needsUpdate = true;
-        if (steadyReady) {
-          shadowSkipFrames = Math.max(shadowSkipFrames, 2);
-        }
+      renderer.shadowMap.needsUpdate = true;
+      if (steadyReady) {
+        shadowSkipFrames = Math.max(shadowSkipFrames, 2);
       }
     };
     handleResize();
@@ -318,13 +364,13 @@ export default function VeritasChambersStage3D({
     const syncSceneNow = () => {
       const p = propsRef.current;
       const litChanged = chambers.applyLighting(p.lightingMode, renderer);
-      const shadowDirty = chambers.syncDomainState(
+      chambers.syncDomainState(
         p.waterfall,
         p.selectedVessel,
         p.cutawayActive,
         p.conflictAlert,
       );
-      if ((litChanged || shadowDirty) && isSwiftShader) {
+      if (litChanged) {
         renderer.shadowMap.needsUpdate = true;
         if (steadyReady) {
           shadowSkipFrames = Math.max(shadowSkipFrames, 2);
@@ -334,60 +380,102 @@ export default function VeritasChambersStage3D({
     syncTriggerRef.current = syncSceneNow;
     syncSceneNow();
 
-    // Pointer Orbit + Click Raycasting on the 5 Waterfall Vessels
+    // Prewarm all custom GLSL shaders upfront so mode/cutaway clicks never stall on shader JIT
+    try {
+      renderer.compile(chambers.scene, camera);
+    } catch {
+      // Ignore headless shader prewarm warnings
+    }
+
+    // Pointer Orbit + Throttled Hover (>=50ms) + Click Raycasting on the 5 Waterfall Vessels
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    let dragging = false;
+    let isDragging = false;
     let startX = 0;
     let startY = 0;
     let prevX = 0;
     let prevY = 0;
+    let lastHoverMs = 0;
+    let lastHoverKey: FiveVesselId | null = null;
+
+    const pickVesselAtClient = (clientX: number, clientY: number): FiveVesselId | null => {
+      if (cachedRect.width <= 0 || cachedRect.height <= 0) {
+        refreshCachedRect();
+      }
+      if (cachedRect.width <= 0 || cachedRect.height <= 0) return null;
+      pointerNdc.x = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - cachedRect.top) / cachedRect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(
+        chambers.pickableVesselMeshes as THREE.Object3D[],
+        false,
+      );
+      if (hits.length > 0) {
+        return (hits[0].object.userData?.vesselId as FiveVesselId | undefined) ?? null;
+      }
+      return null;
+    };
 
     const onPointerDown = (e: PointerEvent) => {
-      dragging = true;
+      isDragging = true;
       startX = e.clientX;
       startY = e.clientY;
       prevX = e.clientX;
       prevY = e.clientY;
+      canvas.style.cursor = 'grabbing';
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      const dx = e.clientX - prevX;
-      const dy = e.clientY - prevY;
-      prevX = e.clientX;
-      prevY = e.clientY;
-      orbitRef.current.yaw = Math.max(-0.78, Math.min(0.78, orbitRef.current.yaw + dx * 0.0055));
-      orbitRef.current.pitch = Math.max(-0.28, Math.min(0.32, orbitRef.current.pitch + dy * 0.004));
+      if (isDragging) {
+        const dx = e.clientX - prevX;
+        const dy = e.clientY - prevY;
+        prevX = e.clientX;
+        prevY = e.clientY;
+        orbitRef.current.yaw = Math.max(-0.78, Math.min(0.78, orbitRef.current.yaw + dx * 0.0055));
+        orbitRef.current.pitch = Math.max(-0.28, Math.min(0.32, orbitRef.current.pitch + dy * 0.004));
+        return;
+      }
+      const now = performance.now();
+      if (now - lastHoverMs < 50) return;
+      lastHoverMs = now;
+      if (
+        e.clientX < cachedRect.left ||
+        e.clientX > cachedRect.left + cachedRect.width ||
+        e.clientY < cachedRect.top ||
+        e.clientY > cachedRect.top + cachedRect.height
+      ) {
+        return;
+      }
+      const nextVessel = pickVesselAtClient(e.clientX, e.clientY);
+      if (lastHoverKey !== nextVessel) {
+        lastHoverKey = nextVessel;
+        canvas.style.cursor = nextVessel ? 'pointer' : 'grab';
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
+      if (!isDragging) return;
+      isDragging = false;
+      canvas.style.cursor = lastHoverKey ? 'pointer' : 'grab';
       const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
       if (dist < 6) {
-        const r = canvas.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          pointerNdc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
-          pointerNdc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
-          raycaster.setFromCamera(pointerNdc, camera);
-          const hits = raycaster.intersectObjects(
-            chambers.pickableVesselMeshes as THREE.Object3D[],
-            false,
-          );
-          if (hits.length > 0) {
-            const vid = hits[0].object.userData?.vesselId as FiveVesselId | undefined;
-            if (vid) {
-              propsRef.current.onSelectVessel(vid);
-            }
-          }
+        const vid = pickVesselAtClient(e.clientX, e.clientY);
+        if (vid) {
+          propsRef.current.onSelectVessel(vid);
         }
       }
     };
 
     // Rule 12: NEVER preventDefault on bare wheel! Only zoom when Ctrl/Meta/Alt is held.
+    let scrollingUntilMs = 0;
+    const onPassiveScrollOrWheel = () => {
+      scrollingUntilMs = performance.now() + 220;
+      refreshCachedRect();
+    };
+
     const onCanvasWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey || e.altKey)) {
+        scrollingUntilMs = performance.now() + 220;
         return;
       }
       e.preventDefault();
@@ -399,8 +487,10 @@ export default function VeritasChambersStage3D({
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
     canvas.addEventListener('wheel', onCanvasWheel, { passive: false });
+    window.addEventListener('scroll', onPassiveScrollOrWheel, { passive: true });
+    window.addEventListener('wheel', onPassiveScrollOrWheel, { passive: true });
 
-    // Reduced motion + visibilitychange + IntersectionObserver({ threshold: 0.05 })
+    // Reduced motion + visibilitychange + IntersectionObserver({ threshold: 0.05 }) + modal pause
     const motionMql =
       typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -413,6 +503,7 @@ export default function VeritasChambersStage3D({
 
     let docHidden = document.hidden;
     let inView = true;
+    let externalPaused = false;
     let disposed = false;
 
     const resizeObserver =
@@ -426,7 +517,7 @@ export default function VeritasChambersStage3D({
               const first = entries[0];
               if (!first) return;
               inView = first.isIntersecting;
-              if (inView && !docHidden) scheduleNextTick();
+              if (inView && !docHidden && !externalPaused) scheduleNextTick();
             },
             { threshold: 0.05 },
           )
@@ -435,9 +526,31 @@ export default function VeritasChambersStage3D({
 
     const onVisibilityChange = () => {
       docHidden = document.hidden;
-      if (!docHidden && inView) scheduleNextTick();
+      if (!docHidden && inView && !externalPaused) scheduleNextTick();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const onExternalWebglPause = (ev: Event) => {
+      const nextPaused = Boolean((ev as CustomEvent<{ paused?: boolean }>).detail?.paused);
+      if (externalPaused === nextPaused) return;
+      externalPaused = nextPaused;
+      telemetryGuard.setPaused(externalPaused || simPausedRef.current);
+      if (externalPaused) {
+        if (rafHandle !== null) {
+          window.cancelAnimationFrame(rafHandle);
+          rafHandle = null;
+        }
+        if (timerHandle !== null) {
+          window.clearTimeout(timerHandle);
+          timerHandle = null;
+        }
+        publishMetricsNow(true);
+      } else {
+        prevTickMs = performance.now();
+        scheduleNextTick();
+      }
+    };
+    window.addEventListener('tvt:pause-bg-webgl', onExternalWebglPause);
 
     // Studio global hotkeys (Space toggle pause, R reset camera)
     const onToggleSimEvent = () => setSimPaused((p) => !p);
@@ -448,18 +561,21 @@ export default function VeritasChambersStage3D({
     window.addEventListener(STUDIO_EVENTS.toggleSim, onToggleSimEvent);
     window.addEventListener(STUDIO_EVENTS.resetCamera, onResetCamEvent);
 
-    // Non-blocking WebGL2 fenceSync + paced SwiftShader scheduler
+    // Non-blocking WebGL2 fenceSync + strictly paced 130ms SwiftShader scheduler
     const gl2 =
       typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
         ? gl
         : null;
     let pendingSync: WebGLSync | null = null;
-    let pendingSyncCreatedMs = 0;
+    let deferredFenceFrames = 0;
     let rafHandle: number | null = null;
     let timerHandle: number | null = null;
     let bootFrames = 0;
     let publishedFrameSeq = 0;
     let prevTickMs = performance.now();
+    let lastRenderDoneMs = 0;
+    let lastLosEvalMs = 0;
+    let lastLosCamSig = '';
     let elapsedSec = 0;
 
     const camLookTarget = new THREE.Vector3(0.08, 1.95, -0.05);
@@ -467,15 +583,23 @@ export default function VeritasChambersStage3D({
     const desiredLook = new THREE.Vector3();
     const projScratch = new THREE.Vector3();
     let cachedLos = { ratio: 1, clear: true, signboardClear: true };
+    let cachedSceneCounts: ReturnType<typeof countSceneGraphAssets> | null = null;
 
-    const publishMetricsNow = () => {
+    const publishMetricsNow = (forceWhenPaused = false) => {
       const snap = telemetryGuard.getSnapshot();
-      if (snap.sampleCount < 1 && !disposed) return;
+      if (snap.sampleCount < 1 && !disposed && !forceWhenPaused) return;
 
       steadyReady = true;
-      const counts = countSceneGraphAssets(chambers.scene, renderer);
-      if (publishedFrameSeq === 0 || publishedFrameSeq % 6 === 0) {
+      if (!cachedSceneCounts || publishedFrameSeq % 8 === 0) {
+        cachedSceneCounts = countSceneGraphAssets(chambers.scene, renderer);
+      }
+      const counts = cachedSceneCounts;
+      const nowEval = performance.now();
+      const camSig = `${propsRef.current.activeDeskTab}:${propsRef.current.cutawayActive ? 1 : 0}:${orbitRef.current.yaw.toFixed(2)}:${orbitRef.current.pitch.toFixed(2)}`;
+      if (publishedFrameSeq === 0 || (camSig !== lastLosCamSig && nowEval - lastLosEvalMs > 1500)) {
         cachedLos = chambers.evaluateHeroLineOfSight(camera, raycaster);
+        lastLosCamSig = camSig;
+        lastLosEvalMs = nowEval;
       }
       publishedFrameSeq += 1;
 
@@ -495,12 +619,12 @@ export default function VeritasChambersStage3D({
         heroLineOfSightRatio: cachedLos.ratio,
         heroLineOfSightClear: cachedLos.clear,
         signboardClear: cachedLos.signboardClear,
-        paused: snap.paused,
+        paused: externalPaused || snap.paused,
         disposed,
       };
       window.__TVT_STAGE_METRICS__ = payload;
 
-      if (publishedFrameSeq === 1 || publishedFrameSeq % 12 === 0) {
+      if (publishedFrameSeq === 1 || publishedFrameSeq % 24 === 0) {
         propsRef.current.onTelemetryUpdate?.({
           fps: snap.displayedFps,
           ms: snap.displayedMs,
@@ -512,15 +636,29 @@ export default function VeritasChambersStage3D({
       }
     };
 
-    const scheduleNextTick = () => {
-      if (disposed || docHidden || !inView) return;
+    const scheduleNextTick = (overrideDelayMs?: number) => {
+      if (disposed || docHidden || !inView || externalPaused) return;
       if (rafHandle !== null || timerHandle !== null) return;
 
-      if (isSwiftShader && steadyReady) {
+      if (overrideDelayMs !== undefined && overrideDelayMs > 0) {
         timerHandle = window.setTimeout(() => {
           timerHandle = null;
-          rafHandle = window.requestAnimationFrame(runFrame);
-        }, 140);
+          if (!disposed && !docHidden && inView && !externalPaused) {
+            rafHandle = window.requestAnimationFrame(runFrame);
+          }
+        }, overrideDelayMs);
+        return;
+      }
+
+      if (isSwiftShader && steadyReady) {
+        const sinceLast = performance.now() - lastRenderDoneMs;
+        const paceMs = Math.max(24, 130 - Math.max(0, Math.round(sinceLast)));
+        timerHandle = window.setTimeout(() => {
+          timerHandle = null;
+          if (!disposed && !docHidden && inView && !externalPaused) {
+            rafHandle = window.requestAnimationFrame(runFrame);
+          }
+        }, paceMs);
       } else {
         rafHandle = window.requestAnimationFrame(runFrame);
       }
@@ -528,25 +666,50 @@ export default function VeritasChambersStage3D({
 
     const runFrame = (nowMs: number) => {
       rafHandle = null;
-      if (disposed || docHidden || !inView) return;
+      if (disposed || docHidden || !inView || externalPaused) return;
 
-      // Non-blocking WebGL2 fenceSync check (post-warmup steady state)
+      // Scroll-burst 220ms GPU yield so wheel/touch scrolling stays 60fps
+      if (steadyReady && nowMs < scrollingUntilMs) {
+        prevTickMs = nowMs;
+        scheduleNextTick(Math.max(28, Math.ceil(scrollingUntilMs - nowMs)));
+        return;
+      }
+
+      // Non-blocking WebGL2 fenceSync check (defer up to 2 rAFs if GPU command buffer busy)
       if (gl2 && pendingSync) {
-        const status = gl2.getSyncParameter(pendingSync, gl2.SYNC_STATUS);
-        const ageMs = nowMs - pendingSyncCreatedMs;
-        if (steadyReady && status !== gl2.SIGNALED && ageMs < 110) {
-          timerHandle = window.setTimeout(() => {
-            timerHandle = null;
-            rafHandle = window.requestAnimationFrame(runFrame);
-          }, 28);
+        const waitRes = gl2.clientWaitSync(pendingSync, gl2.SYNC_FLUSH_COMMANDS_BIT, 0);
+        if (bootFrames >= 2 && waitRes === gl2.TIMEOUT_EXPIRED && deferredFenceFrames < 2) {
+          deferredFenceFrames += 1;
+          scheduleNextTick(isSwiftShader ? 20 : undefined);
           return;
         }
         gl2.deleteSync(pendingSync);
         pendingSync = null;
+        deferredFenceFrames = 0;
       }
 
-      const rawDtSec = (nowMs - prevTickMs) * 0.001;
+      const rawDtMs = nowMs - prevTickMs;
+      const rawDtSec = rawDtMs * 0.001;
       prevTickMs = nowMs;
+
+      // Smooth hardware GPU adaptive DPR step-down (never traps hardware GPU in a timer!)
+      if (!isSwiftShader && steadyReady && !simPausedRef.current && rawDtMs < 250) {
+        if (rawDtMs > 24 && currentDpr > 0.85) {
+          slowGpuFrames += 1;
+          if (slowGpuFrames >= 6) {
+            slowGpuFrames = 0;
+            const nextDpr = currentDpr > 1.25 ? 1.25 : currentDpr > 1.0 ? 1.0 : 0.85;
+            dprCeiling = nextDpr;
+            currentDpr = nextDpr;
+            renderer.setPixelRatio(currentDpr);
+            renderer.setSize(lastW, lastH, false);
+            shadowSkipFrames = Math.max(shadowSkipFrames, 2);
+          }
+        } else {
+          slowGpuFrames = 0;
+        }
+      }
+
       const dt = Math.min(Math.max(Number.isFinite(rawDtSec) ? rawDtSec : 0.016, 0), 0.05);
       const motionScale = resolveMotionScale(reducedMotion, simPausedRef.current);
       elapsedSec += dt * motionScale;
@@ -598,19 +761,19 @@ export default function VeritasChambersStage3D({
         telemetryGuard.beginFrame(performance.now());
       }
       renderer.render(chambers.scene, camera);
+      lastRenderDoneMs = performance.now();
       if (recordSample) {
-        telemetryGuard.endFrame(performance.now());
+        telemetryGuard.endFrame(lastRenderDoneMs);
       }
 
-      if (gl2 && !pendingSync && steadyReady) {
+      if (gl2 && !pendingSync && bootFrames >= 2) {
         pendingSync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        pendingSyncCreatedMs = performance.now();
         gl2.flush();
       }
 
       bootFrames += 1;
       if (telemetryGuard.getSnapshot().sampleCount >= 1) {
-        if (publishedFrameSeq < 3 || bootFrames % 3 === 0) {
+        if (publishedFrameSeq < 3 || bootFrames % 6 === 0) {
           publishMetricsNow();
         }
       }
@@ -634,8 +797,11 @@ export default function VeritasChambersStage3D({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('wheel', onCanvasWheel);
+      window.removeEventListener('scroll', onPassiveScrollOrWheel);
+      window.removeEventListener('wheel', onPassiveScrollOrWheel);
       motionMql?.removeEventListener?.('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('tvt:pause-bg-webgl', onExternalWebglPause);
       window.removeEventListener(STUDIO_EVENTS.toggleSim, onToggleSimEvent);
       window.removeEventListener(STUDIO_EVENTS.resetCamera, onResetCamEvent);
       resizeObserver?.disconnect();
@@ -906,3 +1072,6 @@ export default function VeritasChambersStage3D({
     </div>
   );
 }
+
+const VeritasChambersStage3D = memo(VeritasChambersStage3DInner);
+export default VeritasChambersStage3D;

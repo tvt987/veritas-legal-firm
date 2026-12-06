@@ -174,7 +174,9 @@ function createFlutedChaliceGeometry(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setIndex(indices);
-  return normalizeWorldBoxUVs(geo, 0.52);
+  const normalized = normalizeWorldBoxUVs(geo, 0.52);
+  normalized.computeBoundingSphere();
+  return normalized;
 }
 
 export function buildVeritasChambersScene(
@@ -182,7 +184,7 @@ export function buildVeritasChambersScene(
   isSwiftShader: boolean,
 ): VeritasChambersSceneHandle {
   const registry = new StageDisposableRegistry();
-  const textures = createChambersTextureBundle(registry);
+  const textures = createChambersTextureBundle(registry, isSwiftShader);
   const pmremPair = createChambersPmremPair(renderer);
 
   const scene = new THREE.Scene();
@@ -196,7 +198,7 @@ export function buildVeritasChambersScene(
   const keyLight = new THREE.DirectionalLight('#fff6e5', 2.05);
   keyLight.position.set(6.5, 11.5, 7.5);
   keyLight.castShadow = true;
-  const shadowRes = isSwiftShader ? 512 : 2048;
+  const shadowRes = isSwiftShader ? 512 : 1024;
   keyLight.shadow.mapSize.set(shadowRes, shadowRes);
   keyLight.shadow.camera.near = 1.5;
   keyLight.shadow.camera.far = 28;
@@ -526,7 +528,9 @@ export function buildVeritasChambersScene(
     pickableVesselMeshes.push(baseCollar);
 
     // Precision-Lathed Fluted Carrara-Alabaster Chalice (CarraraMarbleVesselGLSL)
-    const chaliceGeo = registry.track(createFlutedChaliceGeometry(vp.radius, vp.height, 56));
+    const chaliceGeo = registry.track(
+      createFlutedChaliceGeometry(vp.radius, vp.height, isSwiftShader ? 32 : 48),
+    );
     const marbleMat = createCarraraMarbleVesselMaterial(registry, 0.04);
     const chaliceMesh = new THREE.Mesh(chaliceGeo, marbleMat);
     chaliceMesh.position.set(vp.x, vp.terraceY + 0.06, vp.z);
@@ -811,6 +815,20 @@ export function buildVeritasChambersScene(
   const tmpTarget = new THREE.Vector3();
   const tmpDir = new THREE.Vector3();
 
+  // Pre-collect opaque meshes with bounding spheres for O(1) LOS culling
+  const losCandidateMeshes: THREE.Mesh[] = [];
+  scene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (mat && mat.transparent && typeof mat.opacity === 'number' && mat.opacity < 0.5) {
+      return;
+    }
+    if (!obj.geometry.boundingSphere) {
+      obj.geometry.computeBoundingSphere();
+    }
+    losCandidateMeshes.push(obj);
+  });
+
   const evaluateHeroLineOfSight = (
     camera: THREE.Camera,
     raycaster: THREE.Raycaster,
@@ -839,16 +857,12 @@ export function buildVeritasChambersScene(
 
       raycaster.set(camera.position, tmpDir);
       raycaster.far = distToTarget + heroRadius * 1.25;
-      const hits = raycaster.intersectObjects(scene.children, true);
+      const hits = raycaster.intersectObjects(losCandidateMeshes, false);
 
       let blockedByEnclosure = false;
       let hitHero = false;
       for (const hit of hits) {
         const mesh = hit.object as THREE.Mesh;
-        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        if (mat && mat.transparent && typeof mat.opacity === 'number' && mat.opacity < 0.5) {
-          continue;
-        }
         if (mesh.userData?.isHeroTarget) {
           hitHero = true;
           break;
@@ -883,15 +897,8 @@ export function buildVeritasChambersScene(
       tmpDir.normalize();
       raycaster.set(camera.position, tmpDir);
       raycaster.far = distToSign - 0.08;
-      const hits = raycaster.intersectObjects(scene.children, true);
-      const hasOpaqueBlocker = hits.some((h) => {
-        const m = h.object as THREE.Mesh;
-        const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-        if (mat && mat.transparent && typeof mat.opacity === 'number' && mat.opacity < 0.5) {
-          return false;
-        }
-        return !m.userData?.isSignboard;
-      });
+      const hits = raycaster.intersectObjects(losCandidateMeshes, false);
+      const hasOpaqueBlocker = hits.some((h) => !h.object.userData?.isSignboard);
       if (!hasOpaqueBlocker) {
         signClearCount += 1;
       }

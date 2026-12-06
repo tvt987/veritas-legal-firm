@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useDeferredValue, useMemo, useState } from 'react';
 import type {
   CapTableWaterfallInput,
   Currency,
@@ -126,7 +126,7 @@ function regimeLabel(regime: PayoutRegime, locale: Locale): { text: string; tone
   }
 }
 
-export function CapTableWaterfallStudio({
+function CapTableWaterfallStudioInner({
   locale,
   currency,
   onExportMemo,
@@ -135,8 +135,9 @@ export function CapTableWaterfallStudio({
     ...DEFAULT_CAP_TABLE_INPUT,
   }));
   const [activePresetId, setActivePresetId] = useState<string>('vn-sg-series-a');
+  const deferredInput = useDeferredValue(input);
 
-  const result = useMemo(() => calculateCapTableWaterfall(input), [input]);
+  const result = useMemo(() => calculateCapTableWaterfall(deferredInput), [deferredInput]);
 
   const updateField = <K extends keyof CapTableWaterfallInput>(
     key: K,
@@ -1383,4 +1384,5 @@ export function CapTableWaterfallStudio({
   );
 }
 
+export const CapTableWaterfallStudio = memo(CapTableWaterfallStudioInner);
 export default CapTableWaterfallStudio;

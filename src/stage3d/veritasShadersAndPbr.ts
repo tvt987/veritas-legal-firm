@@ -196,8 +196,11 @@ function makeDataTex(
   return registry.track(tex);
 }
 
-export function createChambersTextureBundle(registry: StageDisposableRegistry): ChambersTextureBundle {
-  const size = 256;
+export function createChambersTextureBundle(
+  registry: StageDisposableRegistry,
+  isSwiftShader = false,
+): ChambersTextureBundle {
+  const size = isSwiftShader ? 128 : 256;
 
   // 1. Honed Carrara Calacatta Marble (4 maps: map, normal, roughness, ao)
   const cAlb = new Uint8Array(new ArrayBuffer(size * size * 4));
@@ -478,7 +481,7 @@ function bakeStudioEnv(
   }>,
 ): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
-  const domeGeo = new THREE.SphereGeometry(42, 24, 16);
+  const domeGeo = new THREE.SphereGeometry(42, 16, 12);
   const domeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -769,8 +772,8 @@ export function createCarraraMarbleVesselMaterial(
 
         // Seamless 3D world-space Calacatta Carrara marble veining (Rule 2: capped subtle relief)
         vec3 wp = vWorldPos * 1.35;
-        float warp = noise3(wp * 1.4) * 0.65 + noise3(wp * 2.9) * 0.35;
-        float diag = wp.x * 1.15 + wp.y * 1.45 + wp.z * 0.75 + warp * 1.65;
+        float warp = sin(wp.x * 2.8 + wp.z * 2.4) * 0.46 + cos(wp.y * 3.9 - wp.x * 1.8) * 0.34;
+        float diag = wp.x * 1.15 + wp.y * 1.45 + wp.z * 0.75 + warp * 1.45;
         float greyVein = pow(1.0 - abs(sin(diag * 2.6)), 6.0);
         float bronzeVein = pow(1.0 - abs(sin(diag * 4.3 + 1.1)), 14.0);
 

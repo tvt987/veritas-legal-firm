@@ -12,7 +12,16 @@ export default defineConfig({
     modulePreload: {
       polyfill: false,
       resolveDependencies(_filename, deps) {
-        return deps.filter((dep) => !dep.includes('workbench-deep'));
+        return deps.filter(
+          (dep) =>
+            !dep.includes('workbench-deep') &&
+            !dep.includes('Contract') &&
+            !dep.includes('CapTable') &&
+            !dep.includes('Practice') &&
+            !dep.includes('Partners') &&
+            !dep.includes('Consultation') &&
+            !dep.includes('SavedDrafts'),
+        );
       },
     },
     rollupOptions: {
@@ -34,19 +43,9 @@ export default defineConfig({
           }
 
           if (
-            norm.includes('/node_modules/qrcode/') ||
             norm.includes('/src/components/WorkbenchDeepSuite') ||
-            norm.includes('/src/components/ContractStudioSection') ||
-            norm.includes('/src/components/ContractRedlineStudio') ||
-            norm.includes('/src/components/CapTableWaterfallStudio') ||
-            norm.includes('/src/components/PracticeAndRetainerSection') ||
-            norm.includes('/src/components/PartnersSection') ||
-            norm.includes('/src/components/ConsultationSection') ||
-            norm.includes('/src/components/SavedDraftsDrawer') ||
-            norm.includes('/src/components/VietQrSvg') ||
             norm.includes('/src/engines/interactiveArchitectureRfcExporter') ||
             norm.includes('/src/engines/contractEngine') ||
-            norm.includes('/src/engines/capTableWaterfallEngine') ||
             norm.includes('/src/engines/retainer')
           ) {
             return 'workbench-deep';

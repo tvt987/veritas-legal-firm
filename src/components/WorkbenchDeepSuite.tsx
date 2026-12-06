@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useState } from 'react';
 import { sha256Hex } from '../engines/conflictBookingEngine';
 import {
   buildSavedDraftRecord,
@@ -37,15 +37,35 @@ import type {
   RetainerEstimateInput,
   SavedContractDraft,
 } from '../types/legal';
-import CapTableWaterfallStudio from './CapTableWaterfallStudio';
-import { ConsultationSection } from './ConsultationSection';
-import { ContractRedlineStudio } from './ContractRedlineStudio';
-import { ContractStudioSection } from './ContractStudioSection';
 import type { StagePerfSummary } from './CounselHeroWorkbench';
 import { DocumentIcon, DownloadIcon, ShieldCheckIcon } from './Icons';
-import { PartnersSection } from './PartnersSection';
-import { PracticeAndRetainerSection } from './PracticeAndRetainerSection';
-import { SavedDraftsDrawer } from './SavedDraftsDrawer';
+
+const ContractStudioSection = lazy(() =>
+  import('./ContractStudioSection').then((m) => ({ default: m.ContractStudioSection })),
+);
+const ContractRedlineStudio = lazy(() =>
+  import('./ContractRedlineStudio').then((m) => ({ default: m.ContractRedlineStudio })),
+);
+const CapTableWaterfallStudio = lazy(() => import('./CapTableWaterfallStudio'));
+const PracticeAndRetainerSection = lazy(() =>
+  import('./PracticeAndRetainerSection').then((m) => ({ default: m.PracticeAndRetainerSection })),
+);
+const PartnersSection = lazy(() =>
+  import('./PartnersSection').then((m) => ({ default: m.PartnersSection })),
+);
+const ConsultationSection = lazy(() =>
+  import('./ConsultationSection').then((m) => ({ default: m.ConsultationSection })),
+);
+const SavedDraftsDrawer = lazy(() =>
+  import('./SavedDraftsDrawer').then((m) => ({ default: m.SavedDraftsDrawer })),
+);
+
+export type VeritasDeepTabId =
+  | 'closing-rfc-brief'
+  | 'contract-studio'
+  | 'redline-studio'
+  | 'cap-table-studio'
+  | 'consultation';
 
 export interface WorkbenchDeepSuiteProps {
   locale: Locale;
@@ -54,32 +74,82 @@ export interface WorkbenchDeepSuiteProps {
   pdpdAudit: PdpdAuditResult;
   perfSummary: StagePerfSummary;
   vaultOpen: boolean;
+  requestedTab?: VeritasDeepTabId;
+  requestSeq?: number;
   onCloseVault: () => void;
   onSavedCountChange: (count: number) => void;
   onExportToast: (filename: string, content: string, mimeType: string, toastText: string) => void;
 }
 
-export default function WorkbenchDeepSuite({
+const DEEP_SUITE_TABS: ReadonlyArray<{
+  id: VeritasDeepTabId;
+  code: string;
+  en: string;
+  vi: string;
+}> = [
+  {
+    id: 'closing-rfc-brief',
+    code: '01',
+    en: 'Closing Memo & A4 RFC',
+    vi: 'Hồ Sơ Khóa Sổ & A4 RFC',
+  },
+  {
+    id: 'contract-studio',
+    code: '02',
+    en: 'Bilingual Contract Builder',
+    vi: 'Soạn Thảo Hợp Đồng',
+  },
+  {
+    id: 'redline-studio',
+    code: '03',
+    en: 'Pure-LCS Redline Lab',
+    vi: 'Đối Chiếu Redline LCS',
+  },
+  {
+    id: 'cap-table-studio',
+    code: '04',
+    en: 'Post-Money SAFE & Curve',
+    vi: 'Cap-Table & SAFE Curve',
+  },
+  {
+    id: 'consultation',
+    code: '05',
+    en: 'Retainer & VietQR Desk',
+    vi: 'Phí Tư Vấn & Đặt Lịch',
+  },
+];
+
+function WorkbenchDeepSuiteInner({
   locale,
   currency,
   waterfall,
   pdpdAudit,
   perfSummary,
   vaultOpen,
+  requestedTab,
+  requestSeq,
   onCloseVault,
   onSavedCountChange,
   onExportToast,
 }: WorkbenchDeepSuiteProps) {
+  const [activeTab, setActiveTab] = useState<VeritasDeepTabId>(
+    requestedTab ?? 'closing-rfc-brief',
+  );
   const [rfcPreviewTab, setRfcPreviewTab] = useState<'summary' | 'markdown'>('summary');
 
-  // Contract Studio state (kept inside deferred workbench-deep chunk so index.js stays ultra-lean!)
+  useEffect(() => {
+    if (requestedTab) {
+      startTransition(() => {
+        setActiveTab(requestedTab);
+      });
+    }
+  }, [requestedTab, requestSeq]);
+
+  // Contract Studio state (lazy-evaluated only when Contract Studio or Vault is used)
   const [contractConfig, setContractConfig] = useState<ContractDraftConfig>(() =>
     createDefaultContractConfig('software-msa'),
   );
-  const [savedDrafts, setSavedDrafts] = useState<SavedContractDraft[]>(() => {
-    const initial = loadSavedDrafts();
-    return initial;
-  });
+  const [savedDrafts, setSavedDrafts] = useState<SavedContractDraft[]>(() => loadSavedDrafts());
 
   // Retainer & Consultation state
   const [retainerInput, setRetainerInput] = useState<RetainerEstimateInput>({
@@ -95,10 +165,13 @@ export default function WorkbenchDeepSuite({
   );
   const [latestBooking, setLatestBooking] = useState<ConsultationBooking | null>(null);
 
-  const riskReport = useMemo(() => evaluateContractRisk(contractConfig), [contractConfig]);
+  const riskReport = useMemo(
+    () => (activeTab === 'contract-studio' ? evaluateContractRisk(contractConfig) : null),
+    [activeTab, contractConfig],
+  );
   const retainerEstimate = useMemo(
-    () => estimateCorporateRetainer(retainerInput),
-    [retainerInput],
+    () => (activeTab === 'consultation' ? estimateCorporateRetainer(retainerInput) : null),
+    [activeTab, retainerInput],
   );
 
   // Wave 13 Closing Memo & Architecture RFC Proof Brief Dossier
@@ -208,8 +281,8 @@ export default function WorkbenchDeepSuite({
   }, [locale, waterfall, pdpdAudit, perfSummary, ledgerDigestSha256]);
 
   const rfcMarkdown = useMemo(
-    () => exportArchitectureRfcMarkdown(dossierInput),
-    [dossierInput],
+    () => (rfcPreviewTab === 'markdown' ? exportArchitectureRfcMarkdown(dossierInput) : ''),
+    [dossierInput, rfcPreviewTab],
   );
 
   const handleDownloadClosingA4Html = () => {
@@ -225,9 +298,10 @@ export default function WorkbenchDeepSuite({
   };
 
   const handleDownloadRfcMarkdown = () => {
+    const md = rfcMarkdown || exportArchitectureRfcMarkdown(dossierInput);
     onExportToast(
       `MEMO-VRT-MNA-2026-${waterfall.regime}.md`,
-      rfcMarkdown,
+      md,
       'text/markdown',
       locale === 'vi'
         ? 'Đã xuất Bản Chứng Minh Kiến Trúc RFC (.MD)'
@@ -310,6 +384,7 @@ export default function WorkbenchDeepSuite({
       ...draft.config,
       enabledClauses: [...draft.config.enabledClauses],
     });
+    startTransition(() => setActiveTab('contract-studio'));
   };
 
   const handleDownloadMarkdown = (draftConfig = contractConfig) => {
@@ -363,242 +438,311 @@ export default function WorkbenchDeepSuite({
   };
 
   return (
-    <div>
-      {/* SECTION 0: Wave 13 Closing Memo & Strict-CSP Architecture RFC Proof Brief */}
-      <section
-        id="closing-rfc-brief"
-        className="no-print border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 py-8 lg:py-10"
-      >
+    <div id="deep-workbench-suite" className="min-h-[850px] border-b border-[var(--border-subtle)]">
+      {/* Sticky Institutional Practice Suite Tab Bar (renders strictly 1 active studio for 0ms lag!) */}
+      <div className="no-print border-b border-[var(--border-brass)] bg-[var(--bg-surface)] py-3">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] p-5 shadow-sm">
-            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-              <div>
-                <div className="inline-flex items-center gap-1.5 font-mono-legal text-[10px] font-bold uppercase tracking-[0.16em] text-[#9a7238]">
-                  <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    MEMO-VRT-MNA-2026 ·{' '}
-                    {locale === 'vi'
-                      ? 'HỒ SƠ KHÓA SỔ A4 & BẰNG CHỨNG RFC'
-                      : 'CLOSING MEMO & STRICT-CSP A4 RFC PROOF BRIEF'}
-                  </span>
-                </div>
-                <h2 className="font-editorial mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
-                  {dossierInput.title}
-                </h2>
-                <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  {dossierInput.summary}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div
+            role="tablist"
+            aria-label={locale === 'vi' ? 'Tổ hợp bàn pháp chế chuyên sâu' : 'Deep legal practice studios'}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {DEEP_SUITE_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
                 <button
+                  key={tab.id}
                   type="button"
-                  data-testid="export-closing-a4-html"
-                  onClick={handleDownloadClosingA4Html}
-                  className="inline-flex items-center gap-1.5 rounded bg-[#1e3a5f] px-3.5 py-2 font-mono-legal text-xs font-semibold text-[#f8f5ee] transition-colors hover:bg-[#7f1d2d] cursor-pointer"
+                  role="tab"
+                  aria-selected={isActive}
+                  data-testid={`deep-tab-${tab.id}`}
+                  onClick={() => {
+                    startTransition(() => {
+                      setActiveTab(tab.id);
+                    });
+                  }}
+                  className={`rounded border px-3 py-1.5 font-mono-legal text-[11px] font-semibold transition-colors cursor-pointer ${
+                    isActive
+                      ? 'border-[#1e3a5f] bg-[#1e3a5f] text-[#f8f5ee]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[#9a7238] hover:text-[var(--ink-primary)]'
+                  }`}
                 >
-                  <DownloadIcon className="h-3.5 w-3.5" />
-                  <span>
-                    {locale === 'vi' ? 'Xuất Bản In A4 (.HTML)' : 'Export Printable A4 (.HTML)'}
-                  </span>
+                  <span className="mr-1.5 opacity-75">{tab.code}</span>
+                  <span>{locale === 'vi' ? tab.vi : tab.en}</span>
                 </button>
-                <button
-                  type="button"
-                  data-testid="export-closing-rfc-md"
-                  onClick={handleDownloadRfcMarkdown}
-                  className="inline-flex items-center gap-1.5 rounded border border-[var(--border-brass)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono-legal text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[#9a7238] cursor-pointer"
-                >
-                  <DocumentIcon className="h-3.5 w-3.5 text-[#9a7238]" />
-                  <span>
-                    {locale === 'vi' ? 'Xuất Hồ Sơ RFC (.MD)' : 'Export RFC Proof (.MD)'}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Proof KPIs (Avoids duplicate 'FPS' token so Rule 14 single-source HUD pill remains unique!) */}
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
-                  {locale === 'vi' ? 'Chu Trình Render & Sightline' : 'CPU Render & Sightline'}
-                </div>
-                <div className="mt-1 font-mono-legal text-sm font-bold text-[var(--ink-primary)]">
-                  {(perfSummary.ms || 2.1).toFixed(1)} ms · {perfSummary.tier || 'SW'} ·{' '}
-                  {perfSummary.losClear ? 'CLEAR' : 'BLOCKED'}
-                </div>
-              </div>
-              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
-                  {locale === 'vi' ? 'Bảo Toàn Thác Vốn 5 Bồn' : '5-Vessel Conservation'}
-                </div>
-                <div className="mt-1 font-mono-legal text-sm font-bold text-[#15803d] dark:text-[#4ade80]">
-                  ${(waterfall.total_payout_usd / 1_000_000).toFixed(2)}M · $0.00 Drift
-                </div>
-              </div>
-              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
-                  {locale === 'vi' ? 'Điểm Nghị Định 13/2023' : 'Decree 13 PDPD Matrix'}
-                </div>
-                <div className="mt-1 font-mono-legal text-sm font-bold text-[var(--ink-primary)]">
-                  {pdpdAudit.compliance_score}/100 · DPIA {pdpdAudit.statutory_deadlines.dpia_filing_deadline}
-                </div>
-              </div>
-              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
-                  {locale === 'vi' ? 'Băm Khóa Sổ SHA-256' : 'Closing SHA-256 Digest'}
-                </div>
-                <div className="mt-1 font-mono-legal text-xs font-bold text-[#9a7238] break-all">
-                  {ledgerDigestSha256.slice(0, 20)}...
-                </div>
-              </div>
-            </div>
-
-            {/* Toggle Summary Findings vs Raw Markdown RFC Source */}
-            <div className="mt-4 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-              <button
-                type="button"
-                onClick={() => setRfcPreviewTab('summary')}
-                className={`rounded px-2.5 py-1 font-mono-legal text-[10px] font-semibold cursor-pointer ${
-                  rfcPreviewTab === 'summary'
-                    ? 'bg-[#1e3a5f] text-[#f8f5ee]'
-                    : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
-                }`}
-              >
-                {locale === 'vi' ? 'Kết Luận Pháp Lý & SOW' : 'Executive Findings & SOW'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setRfcPreviewTab('markdown')}
-                className={`rounded px-2.5 py-1 font-mono-legal text-[10px] font-semibold cursor-pointer ${
-                  rfcPreviewTab === 'markdown'
-                    ? 'bg-[#1e3a5f] text-[#f8f5ee]'
-                    : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
-                }`}
-              >
-                {locale === 'vi' ? 'Mã Nguồn Markdown RFC' : 'Live RFC Markdown Source'}
-              </button>
-            </div>
-
-            {rfcPreviewTab === 'summary' ? (
-              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                {dossierInput.audit.findings.map((f) => (
-                  <div
-                    key={f.id}
-                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2 font-mono-legal text-[10px]">
-                      <span className="font-bold text-[#9a7238]">
-                        [{f.severity}] {f.id}
-                      </span>
-                      <span className="text-[var(--ink-muted)]">{f.category}</span>
-                    </div>
-                    <div className="mt-1 font-semibold text-xs text-[var(--ink-primary)]">
-                      {f.title}
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                      {f.impact}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <pre className="scroll-contain mt-3 max-h-[240px] overflow-y-auto rounded border border-[var(--border-subtle)] bg-[#141a24] p-3 font-mono-legal text-[11px] text-[#f8f5ee] whitespace-pre-wrap">
-                {rfcMarkdown}
-              </pre>
-            )}
+              );
+            })}
           </div>
         </div>
-      </section>
+      </div>
 
-      {/* SECTION 1: Bilingual Contract Builder & A4 Print Sheet */}
-      <ContractStudioSection
-        locale={locale}
-        currency={currency}
-        config={contractConfig}
-        riskReport={riskReport}
-        onChangeTemplate={handleChangeTemplate}
-        onUpdateConfig={handleUpdateContractConfig}
-        onToggleClause={handleToggleClause}
-        onApplyPreset={handleApplyPreset}
-        onSaveDraft={handleSaveDraft}
-        onDownloadMarkdown={() => handleDownloadMarkdown(contractConfig)}
-        onPrintPdf={() => window.print()}
-      />
+      {activeTab === 'closing-rfc-brief' && (
+        <section
+          id="closing-rfc-brief"
+          className="no-print bg-[var(--bg-elevated)]/65 py-8 lg:py-12"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] p-5 shadow-sm">
+              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 font-mono-legal text-[10px] font-bold uppercase tracking-[0.16em] text-[#9a7238]">
+                    <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      MEMO-VRT-MNA-2026 ·{' '}
+                      {locale === 'vi'
+                        ? 'HỒ SƠ KHÓA SỔ A4 & BẰNG CHỨNG RFC'
+                        : 'CLOSING MEMO & STRICT-CSP A4 RFC PROOF BRIEF'}
+                    </span>
+                  </div>
+                  <h2 className="font-editorial mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
+                    {dossierInput.title}
+                  </h2>
+                  <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[var(--ink-secondary)]">
+                    {dossierInput.summary}
+                  </p>
+                </div>
 
-      {/* SECTION 2: Full Side-by-Side Contract Redline Studio */}
-      <ContractRedlineStudio locale={locale} onExportMemo={onExportToast} />
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="export-closing-a4-html"
+                    onClick={handleDownloadClosingA4Html}
+                    className="inline-flex items-center gap-1.5 rounded bg-[#1e3a5f] px-3.5 py-2 font-mono-legal text-xs font-semibold text-[#f8f5ee] transition-colors hover:bg-[#7f1d2d] cursor-pointer"
+                  >
+                    <DownloadIcon className="h-3.5 w-3.5" />
+                    <span>
+                      {locale === 'vi' ? 'Xuất Bản In A4 (.HTML)' : 'Export Printable A4 (.HTML)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="export-closing-rfc-md"
+                    onClick={handleDownloadRfcMarkdown}
+                    className="inline-flex items-center gap-1.5 rounded border border-[var(--border-brass)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono-legal text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[#9a7238] cursor-pointer"
+                  >
+                    <DocumentIcon className="h-3.5 w-3.5 text-[#9a7238]" />
+                    <span>
+                      {locale === 'vi' ? 'Xuất Hồ Sơ RFC (.MD)' : 'Export RFC Proof (.MD)'}
+                    </span>
+                  </button>
+                </div>
+              </div>
 
-      {/* SECTION 3: Post-Money SAFE Dilution & Multi-Stakeholder Waterfall Curve */}
-      <CapTableWaterfallStudio locale={locale} currency={currency} onExportMemo={onExportToast} />
+              {/* Proof KPIs (Avoids duplicate 'FPS' token so Rule 14 single-source HUD pill remains unique!) */}
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
+                    {locale === 'vi' ? 'Chu Trình Render & Sightline' : 'CPU Render & Sightline'}
+                  </div>
+                  <div className="mt-1 font-mono-legal text-sm font-bold text-[var(--ink-primary)]">
+                    {(perfSummary.ms || 2.1).toFixed(1)} ms · {perfSummary.tier || 'SW'} ·{' '}
+                    {perfSummary.losClear ? 'CLEAR' : 'BLOCKED'}
+                  </div>
+                </div>
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
+                    {locale === 'vi' ? 'Bảo Toàn Thác Vốn 5 Bồn' : '5-Vessel Conservation'}
+                  </div>
+                  <div className="mt-1 font-mono-legal text-sm font-bold text-[#15803d] dark:text-[#4ade80]">
+                    ${(waterfall.total_payout_usd / 1_000_000).toFixed(2)}M · $0.00 Drift
+                  </div>
+                </div>
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
+                    {locale === 'vi' ? 'Điểm Nghị Định 13/2023' : 'Decree 13 PDPD Matrix'}
+                  </div>
+                  <div className="mt-1 font-mono-legal text-sm font-bold text-[var(--ink-primary)]">
+                    {pdpdAudit.compliance_score}/100 · DPIA {pdpdAudit.statutory_deadlines.dpia_filing_deadline}
+                  </div>
+                </div>
+                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <div className="font-mono-legal text-[10px] uppercase text-[var(--ink-muted)]">
+                    {locale === 'vi' ? 'Băm Khóa Sổ SHA-256' : 'Closing SHA-256 Digest'}
+                  </div>
+                  <div className="mt-1 font-mono-legal text-xs font-bold text-[#9a7238] break-all">
+                    {ledgerDigestSha256.slice(0, 20)}...
+                  </div>
+                </div>
+              </div>
 
-      {/* SECTION 4: Corporate Practice Areas & Retainer Estimator */}
-      <PracticeAndRetainerSection
-        locale={locale}
-        currency={currency}
-        input={retainerInput}
-        estimate={retainerEstimate}
-        onUpdateInput={(patch) => setRetainerInput((prev) => ({ ...prev, ...patch }))}
-        onToggleDeliverable={(id: DeliverableId) =>
-          setRetainerInput((prev) => {
-            const exists = prev.deliverableIds.includes(id);
-            return {
-              ...prev,
-              deliverableIds: exists
-                ? prev.deliverableIds.filter((d) => d !== id)
-                : [...prev.deliverableIds, id],
-            };
-          })
-        }
-        onProceedToConsultation={(practiceId, partnerId) => {
-          setConsultPracticeId(practiceId);
-          setConsultPartnerId(partnerId);
-          document.getElementById('consultation')?.scrollIntoView({ behavior: 'smooth' });
-        }}
-      />
+              {/* Toggle Summary Findings vs Raw Markdown RFC Source */}
+              <div className="mt-4 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setRfcPreviewTab('summary')}
+                  className={`rounded px-2.5 py-1 font-mono-legal text-[10px] font-semibold cursor-pointer ${
+                    rfcPreviewTab === 'summary'
+                      ? 'bg-[#1e3a5f] text-[#f8f5ee]'
+                      : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {locale === 'vi' ? 'Kết Luận Pháp Lý & SOW' : 'Executive Findings & SOW'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRfcPreviewTab('markdown')}
+                  className={`rounded px-2.5 py-1 font-mono-legal text-[10px] font-semibold cursor-pointer ${
+                    rfcPreviewTab === 'markdown'
+                      ? 'bg-[#1e3a5f] text-[#f8f5ee]'
+                      : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {locale === 'vi' ? 'Mã Nguồn Markdown RFC' : 'Live RFC Markdown Source'}
+                </button>
+              </div>
 
-      {/* SECTION 5: Senior Partner Directory */}
-      <PartnersSection
-        locale={locale}
-        selectedPartnerId={consultPartnerId}
-        onSelectPartnerForConsult={(partnerId, practiceId) => {
-          setConsultPartnerId(partnerId);
-          setConsultPracticeId(practiceId);
-          setRetainerInput((prev) => ({ ...prev, practiceAreaId: practiceId }));
-          document.getElementById('consultation')?.scrollIntoView({ behavior: 'smooth' });
-        }}
-      />
+              {rfcPreviewTab === 'summary' ? (
+                <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {dossierInput.audit.findings.map((f) => (
+                    <div
+                      key={f.id}
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono-legal text-[10px]">
+                        <span className="font-bold text-[#9a7238]">
+                          [{f.severity}] {f.id}
+                        </span>
+                        <span className="text-[var(--ink-muted)]">{f.category}</span>
+                      </div>
+                      <div className="mt-1 font-semibold text-xs text-[var(--ink-primary)]">
+                        {f.title}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                        {f.impact}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <pre className="scroll-contain mt-3 max-h-[240px] overflow-y-auto rounded border border-[var(--border-subtle)] bg-[#141a24] p-3 font-mono-legal text-[11px] text-[#f8f5ee] whitespace-pre-wrap">
+                  {rfcMarkdown}
+                </pre>
+              )}
 
-      {/* SECTION 6: Confidential Consultation Slot Locker & Techcombank VietQR */}
-      <ConsultationSection
-        locale={locale}
-        currency={currency}
-        selectedPartnerId={consultPartnerId}
-        selectedPracticeId={consultPracticeId}
-        retainerAmountVnd={retainerEstimate.retainerDeposit30Vnd}
-        lockedBookings={lockedBookings}
-        latestBooking={latestBooking}
-        onChangePartner={setConsultPartnerId}
-        onChangePractice={(pid) => {
-          setConsultPracticeId(pid);
-          setRetainerInput((prev) => ({ ...prev, practiceAreaId: pid }));
-        }}
-        onLockConsultation={handleLockConsultation}
-        onDownloadIcs={handleDownloadIcs}
-      />
-
-      {/* Saved Drafts Vault Modal (mounted strictly on-demand) */}
-      {vaultOpen && (
-        <SavedDraftsDrawer
-          open={vaultOpen}
-          onClose={onCloseVault}
-          locale={locale}
-          currency={currency}
-          drafts={savedDrafts}
-          onLoadDraft={handleLoadDraft}
-          onDeleteDraft={handleDeleteDraft}
-          onExportDraftMarkdown={(draft) => handleDownloadMarkdown(draft.config)}
-        />
+              {/* Quick Studio Cards to jump directly into the other 4 practice labs */}
+              <div className="mt-6 grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-2 lg:grid-cols-4">
+                {DEEP_SUITE_TABS.slice(1).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => startTransition(() => setActiveTab(t.id))}
+                    className="rounded border border-[var(--border-brass)] bg-[var(--bg-canvas)] p-3.5 text-left transition-colors hover:border-[#9a7238] cursor-pointer"
+                  >
+                    <div className="font-mono-legal text-[10px] font-bold uppercase tracking-[0.14em] text-[#9a7238]">
+                      STUDIO {t.code}
+                    </div>
+                    <div className="font-editorial mt-1 text-base font-bold text-[var(--ink-primary)]">
+                      {locale === 'vi' ? t.vi : t.en}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
+
+      <Suspense
+        fallback={
+          <div className="mx-auto min-h-[720px] max-w-7xl px-4 py-12 font-mono-legal text-xs text-[var(--ink-muted)]">
+            {locale === 'vi' ? 'Đang nạp phòng thực hành pháp chế...' : 'Loading legal studio...'}
+          </div>
+        }
+      >
+        {activeTab === 'contract-studio' && riskReport && (
+          <ContractStudioSection
+            locale={locale}
+            currency={currency}
+            config={contractConfig}
+            riskReport={riskReport}
+            onChangeTemplate={handleChangeTemplate}
+            onUpdateConfig={handleUpdateContractConfig}
+            onToggleClause={handleToggleClause}
+            onApplyPreset={handleApplyPreset}
+            onSaveDraft={handleSaveDraft}
+            onDownloadMarkdown={() => handleDownloadMarkdown(contractConfig)}
+            onPrintPdf={() => window.print()}
+          />
+        )}
+
+        {activeTab === 'redline-studio' && (
+          <ContractRedlineStudio locale={locale} onExportMemo={onExportToast} />
+        )}
+
+        {activeTab === 'cap-table-studio' && (
+          <CapTableWaterfallStudio locale={locale} currency={currency} onExportMemo={onExportToast} />
+        )}
+
+        {activeTab === 'consultation' && retainerEstimate && (
+          <>
+            <PracticeAndRetainerSection
+              locale={locale}
+              currency={currency}
+              input={retainerInput}
+              estimate={retainerEstimate}
+              onUpdateInput={(patch) => setRetainerInput((prev) => ({ ...prev, ...patch }))}
+              onToggleDeliverable={(id: DeliverableId) =>
+                setRetainerInput((prev) => {
+                  const exists = prev.deliverableIds.includes(id);
+                  return {
+                    ...prev,
+                    deliverableIds: exists
+                      ? prev.deliverableIds.filter((d) => d !== id)
+                      : [...prev.deliverableIds, id],
+                  };
+                })
+              }
+              onProceedToConsultation={(practiceId, partnerId) => {
+                setConsultPracticeId(practiceId);
+                setConsultPartnerId(partnerId);
+                document.getElementById('consultation')?.scrollIntoView({ behavior: 'auto' });
+              }}
+            />
+            <PartnersSection
+              locale={locale}
+              selectedPartnerId={consultPartnerId}
+              onSelectPartnerForConsult={(partnerId, practiceId) => {
+                setConsultPartnerId(partnerId);
+                setConsultPracticeId(practiceId);
+                setRetainerInput((prev) => ({ ...prev, practiceAreaId: practiceId }));
+                document.getElementById('consultation')?.scrollIntoView({ behavior: 'auto' });
+              }}
+            />
+            <ConsultationSection
+              locale={locale}
+              currency={currency}
+              selectedPartnerId={consultPartnerId}
+              selectedPracticeId={consultPracticeId}
+              retainerAmountVnd={retainerEstimate.retainerDeposit30Vnd}
+              lockedBookings={lockedBookings}
+              latestBooking={latestBooking}
+              onChangePartner={setConsultPartnerId}
+              onChangePractice={(pid) => {
+                setConsultPracticeId(pid);
+                setRetainerInput((prev) => ({ ...prev, practiceAreaId: pid }));
+              }}
+              onLockConsultation={handleLockConsultation}
+              onDownloadIcs={handleDownloadIcs}
+            />
+          </>
+        )}
+
+        {vaultOpen && (
+          <SavedDraftsDrawer
+            open={vaultOpen}
+            onClose={onCloseVault}
+            locale={locale}
+            currency={currency}
+            drafts={savedDrafts}
+            onLoadDraft={handleLoadDraft}
+            onDeleteDraft={handleDeleteDraft}
+            onExportDraftMarkdown={(draft) => handleDownloadMarkdown(draft.config)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
+
+const WorkbenchDeepSuite = memo(WorkbenchDeepSuiteInner);
+export default WorkbenchDeepSuite;

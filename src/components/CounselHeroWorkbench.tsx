@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ConsultationRegistryEngine,
   type ConsultationBookOutcome,
@@ -59,7 +59,7 @@ export interface CounselHeroWorkbenchProps {
   onPdpdAuditChange: (audit: PdpdAuditResult) => void;
 }
 
-export function CounselHeroWorkbench({
+function CounselHeroWorkbenchInner({
   locale,
   exitProceedsM,
   onExitProceedsMChange,
@@ -84,6 +84,10 @@ export function CounselHeroWorkbench({
   onTelemetryUpdate,
   onPdpdAuditChange,
 }: CounselHeroWorkbenchProps) {
+  const [localExitM, setLocalExitM] = useState<number>(exitProceedsM);
+  useEffect(() => {
+    setLocalExitM(exitProceedsM);
+  }, [exitProceedsM]);
   // Tab 2: Pure-LCS Clause Redline state
   const [redlineClauseId, setRedlineClauseId] = useState<RedlineClauseId>('decree-13-cross-border');
   const [redlinePosture, setRedlinePosture] = useState<RedlinePosture>('client-protective');
@@ -295,7 +299,7 @@ export function CounselHeroWorkbench({
                       {locale === 'vi' ? 'Giá Trị Thoái Vốn M&A' : 'Exit Valuation Proceeds'}
                     </label>
                     <span className="font-mono-legal text-sm font-bold text-[#9a7238]">
-                      ${exitProceedsM.toFixed(1)}M
+                      ${localExitM.toFixed(1)}M
                     </span>
                   </div>
                   <input
@@ -305,8 +309,14 @@ export function CounselHeroWorkbench({
                     min={15}
                     max={120}
                     step={0.5}
-                    value={exitProceedsM}
-                    onChange={(e) => onExitProceedsMChange(Number(e.target.value))}
+                    value={localExitM}
+                    onChange={(e) => {
+                      const nextVal = Number(e.target.value);
+                      setLocalExitM(nextVal);
+                      startTransition(() => {
+                        onExitProceedsMChange(nextVal);
+                      });
+                    }}
                     className="mt-2 h-2 w-full accent-[#9a7238] cursor-pointer"
                   />
                   <div className="mt-2 grid grid-cols-4 gap-1">
@@ -314,9 +324,14 @@ export function CounselHeroWorkbench({
                       <button
                         key={valM}
                         type="button"
-                        onClick={() => onExitProceedsMChange(valM)}
+                        onClick={() => {
+                          setLocalExitM(valM);
+                          startTransition(() => {
+                            onExitProceedsMChange(valM);
+                          });
+                        }}
                         className={`rounded border py-1 font-mono-legal text-[10px] font-semibold cursor-pointer ${
-                          Math.abs(exitProceedsM - valM) < 0.25
+                          Math.abs(localExitM - valM) < 0.25
                             ? 'border-[#9a7238] bg-[#9a7238] text-[#f8f5ee]'
                             : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]'
                         }`}
@@ -890,3 +905,5 @@ export function CounselHeroWorkbench({
     </section>
   );
 }
+
+export const CounselHeroWorkbench = memo(CounselHeroWorkbenchInner);

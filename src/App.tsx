@@ -1,8 +1,19 @@
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   CounselHeroWorkbench,
   type StagePerfSummary,
 } from './components/CounselHeroWorkbench';
+import type { VeritasDeepTabId } from './components/WorkbenchDeepSuite';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { StudioShortcutLegend } from './components/StudioShortcutLegend';
@@ -59,10 +70,14 @@ export default function App() {
 
   // Deferred deep workbench (Rule 5: <=4 eager T=0 chunks + 1 deferred workbench-deep chunk)
   const [deepMounted, setDeepMounted] = useState<boolean>(false);
+  const [requestedDeepTab, setRequestedDeepTab] = useState<VeritasDeepTabId>('closing-rfc-brief');
+  const [requestSeq, setRequestSeq] = useState<number>(0);
   const [vaultOpen, setVaultOpen] = useState<boolean>(false);
   const [savedCount, setSavedCount] = useState<number>(() => readInitialVaultCount());
   const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const deepMountedRef = useRef<boolean>(false);
+  deepMountedRef.current = deepMounted;
 
   const [perfSummary, setPerfSummary] = useState<StagePerfSummary>({
     fps: 60,
@@ -72,6 +87,22 @@ export default function App() {
     tris: 38400,
     losClear: true,
   });
+
+  const handleTelemetryUpdate = useCallback((snap: StagePerfSummary) => {
+    if (!deepMountedRef.current) return;
+    startTransition(() => {
+      setPerfSummary((prev) => {
+        if (
+          prev.tier === snap.tier &&
+          prev.losClear === snap.losClear &&
+          Math.abs(prev.fps - snap.fps) < 8
+        ) {
+          return prev;
+        }
+        return snap;
+      });
+    });
+  }, []);
 
   const [pdpdAudit, setPdpdAudit] = useState<PdpdAuditResult>(() =>
     evaluatePdpdCompliance({
@@ -104,7 +135,16 @@ export default function App() {
     [exitProceedsM, regime, seriesBMult, seriesAMult, seriesACap],
   );
 
+  const deferredWaterfall = useDeferredValue(waterfall);
+
   const theme: ThemeMode = lightingMode === 'evening' ? 'dark' : 'light';
+
+  useEffect(() => {
+    const anyModalOpen = vaultOpen || shortcutLegendOpen;
+    window.dispatchEvent(
+      new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyModalOpen } }),
+    );
+  }, [vaultOpen, shortcutLegendOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -119,7 +159,7 @@ export default function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  // Wave 14 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-scroll settle mount via startTransition
+  // Wave 15 Anti-Lag: post-scroll 280ms settle mount via startTransition (never mid-wheel-burst!)
   useEffect(() => {
     if (deepMounted) return;
     let settleTimer = 0;
@@ -128,8 +168,8 @@ export default function App() {
       const run = () => { void import('./components/WorkbenchDeepSuite').catch(() => {}); };
       if (ric) ric(run, { timeout: 2400 });
       else run();
-    }, 1800);
-    const onScroll = () => {
+    }, 2800);
+    const armSettle = () => {
       if (window.scrollY > 28) {
         if (settleTimer) window.clearTimeout(settleTimer);
         settleTimer = window.setTimeout(() => {
@@ -137,11 +177,13 @@ export default function App() {
         }, 280);
       }
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scroll', armSettle, { passive: true });
+    window.addEventListener('wheel', armSettle, { passive: true });
     return () => {
       window.clearTimeout(prefetchTimer);
       if (settleTimer) window.clearTimeout(settleTimer);
-      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('scroll', armSettle);
+      window.removeEventListener('wheel', armSettle);
     };
   }, [deepMounted]);
 
@@ -161,31 +203,73 @@ export default function App() {
   );
 
   const handleToggleLighting = useCallback(() => {
-    setLightingMode((prev) => (prev === 'daylight' ? 'evening' : 'daylight'));
+    startTransition(() => {
+      setLightingMode((prev) => (prev === 'daylight' ? 'evening' : 'daylight'));
+    });
   }, []);
 
   const handleToggleCutaway = useCallback(() => {
-    setCutawayActive((prev) => !prev);
+    startTransition(() => {
+      setCutawayActive((prev) => !prev);
+    });
+  }, []);
+
+  const handleChangeDeskTab = useCallback((nextTab: CounselDeskTabId) => {
+    startTransition(() => {
+      setActiveDeskTab(nextTab);
+    });
+  }, []);
+
+  const handleChangeCurrency = useCallback((nextCurrency: Currency) => {
+    startTransition(() => {
+      setCurrency(nextCurrency);
+    });
+  }, []);
+
+  const handleChangeLocale = useCallback((nextLocale: Locale) => {
+    startTransition(() => {
+      setLocale(nextLocale);
+    });
   }, []);
 
   const handleTriggerDeepWorkbench = useCallback(() => {
-    setDeepMounted(true);
-    setCutawayActive(false);
-    setExitProceedsM(38);
-    setRegime('toxic_2x_double_dip');
-    setConflictAlert(true);
-    setActiveDeskTab('conflict');
+    startTransition(() => {
+      setDeepMounted(true);
+      setRequestedDeepTab('closing-rfc-brief');
+      setRequestSeq((s) => s + 1);
+      setCutawayActive(false);
+      setExitProceedsM(38);
+      setRegime('toxic_2x_double_dip');
+      setConflictAlert(true);
+      setActiveDeskTab('conflict');
+    });
   }, []);
 
   const handleJumpSection = useCallback((sectionId: string) => {
     if (sectionId === 'top') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
-    setDeepMounted(true);
+    const validTabIds: VeritasDeepTabId[] = [
+      'closing-rfc-brief',
+      'contract-studio',
+      'redline-studio',
+      'cap-table-studio',
+      'consultation',
+    ];
+    const matchedTab = validTabIds.includes(sectionId as VeritasDeepTabId)
+      ? (sectionId as VeritasDeepTabId)
+      : 'closing-rfc-brief';
+    startTransition(() => {
+      setDeepMounted(true);
+      setRequestedDeepTab(matchedTab);
+      setRequestSeq((s) => s + 1);
+    });
     window.setTimeout(() => {
-      document.getElementById(sectionId)?.scrollIntoView({
-        behavior: 'smooth',
+      const targetEl =
+        document.getElementById(sectionId) ?? document.getElementById('deep-workbench-suite');
+      targetEl?.scrollIntoView({
+        behavior: 'auto',
         block: 'start',
       });
     }, 60);
@@ -245,15 +329,17 @@ export default function App() {
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] transition-colors duration-200">
       <Header
         locale={locale}
-        onLocaleChange={setLocale}
+        onLocaleChange={handleChangeLocale}
         currency={currency}
-        onCurrencyChange={setCurrency}
+        onCurrencyChange={handleChangeCurrency}
         theme={theme}
         onToggleTheme={handleToggleLighting}
         savedCount={savedCount}
         onOpenVault={() => {
-          setDeepMounted(true);
-          setVaultOpen(true);
+          startTransition(() => {
+            setDeepMounted(true);
+            setVaultOpen(true);
+          });
         }}
         onJumpSection={handleJumpSection}
         onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
@@ -280,18 +366,18 @@ export default function App() {
           cutawayActive={cutawayActive}
           onToggleCutaway={handleToggleCutaway}
           activeDeskTab={activeDeskTab}
-          onChangeDeskTab={setActiveDeskTab}
+          onChangeDeskTab={handleChangeDeskTab}
           conflictAlert={conflictAlert}
           onConflictAlertChange={setConflictAlert}
           onTriggerDeepWorkbench={handleTriggerDeepWorkbench}
-          onTelemetryUpdate={setPerfSummary}
+          onTelemetryUpdate={handleTelemetryUpdate}
           onPdpdAuditChange={setPdpdAudit}
         />
 
         {deepMounted ? (
           <Suspense
             fallback={
-              <section className="no-print min-h-[820px] border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/55 py-12">
+              <section className="no-print min-h-[840px] border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/55 py-12">
                 <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                   <div className="rounded-lg border border-[var(--border-brass)] bg-[var(--bg-surface)] p-6 font-mono-legal text-xs text-[var(--ink-muted)]">
                     {locale === 'vi'
@@ -305,10 +391,12 @@ export default function App() {
             <WorkbenchDeepSuite
               locale={locale}
               currency={currency}
-              waterfall={waterfall}
+              waterfall={deferredWaterfall}
               pdpdAudit={pdpdAudit}
               perfSummary={perfSummary}
               vaultOpen={vaultOpen}
+              requestedTab={requestedDeepTab}
+              requestSeq={requestSeq}
               onCloseVault={() => setVaultOpen(false)}
               onSavedCountChange={setSavedCount}
               onExportToast={handleExportToast}

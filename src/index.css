@@ -42,7 +42,7 @@
 }
 
 @layer base {
-  /* Rule 12: overflow-x: clip only; NEVER set scroll-behavior:smooth or overscroll-behavior:contain on html/body */
+  /* Rule 12: overflow-x: clip only; NEVER set smooth scroll behavior or overscroll-behavior:contain on html/body */
   html {
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
