@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useMemo, useState } from 'react';
+import { memo, startTransition, useDeferredValue, useMemo, useState } from 'react';
 import type {
   CapTableWaterfallInput,
   Currency,
@@ -150,13 +150,17 @@ function CapTableWaterfallStudioInner({
   const applyPreset = (presetId: string) => {
     const found = DEAL_SCENARIO_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
-    setActivePresetId(found.id);
-    setInput({ ...found.input });
+    startTransition(() => {
+      setActivePresetId(found.id);
+      setInput({ ...found.input });
+    });
   };
 
   const handleReset = () => {
-    setActivePresetId('vn-sg-series-a');
-    setInput({ ...DEFAULT_CAP_TABLE_INPUT });
+    startTransition(() => {
+      setActivePresetId('vn-sg-series-a');
+      setInput({ ...DEFAULT_CAP_TABLE_INPUT });
+    });
   };
 
   const handleExport = () => {

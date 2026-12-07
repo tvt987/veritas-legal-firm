@@ -412,10 +412,26 @@ function CloseIcon({ className }: { className?: string }) {
 
 export interface ProjectDocsDrawerProps {
   locale: Locale;
+  open?: boolean;
+  onClose?: () => void;
 }
 
-export default function ProjectDocsDrawer({ locale }: ProjectDocsDrawerProps) {
-  const [open, setOpen] = useState(false);
+export default function ProjectDocsDrawer({
+  locale,
+  open: controlledOpen,
+  onClose,
+}: ProjectDocsDrawerProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const closeDrawer = useCallback(() => {
+    if (isControlled) {
+      onClose?.();
+    } else {
+      setInternalOpen(false);
+    }
+  }, [isControlled, onClose]);
+
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -439,22 +455,23 @@ export default function ProjectDocsDrawer({ locale }: ProjectDocsDrawerProps) {
 
   // Pause background WebGL2 stage while reading docs -> 0% GPU burn!
   useEffect(() => {
+    if (isControlled) return;
     if (prevOpenRef.current === open) return;
     prevOpenRef.current = open;
     window.dispatchEvent(
       new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: open } }),
     );
-  }, [open]);
+  }, [open, isControlled]);
 
   useEffect(() => {
     return () => {
-      if (prevOpenRef.current) {
+      if (!isControlled && prevOpenRef.current) {
         window.dispatchEvent(
           new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: false } }),
         );
       }
     };
-  }, []);
+  }, [isControlled]);
 
   // Escape key closes drawer cleanly
   useEffect(() => {
@@ -462,12 +479,12 @@ export default function ProjectDocsDrawer({ locale }: ProjectDocsDrawerProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        setOpen(false);
+        closeDrawer();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open]);
+  }, [open, closeDrawer]);
 
   // Reset scroll pane to top when switching documents
   useEffect(() => {
@@ -501,7 +518,7 @@ export default function ProjectDocsDrawer({ locale }: ProjectDocsDrawerProps) {
           <div
             className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#090e18]/72 p-2.5 sm:p-5"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
+              if (e.target === e.currentTarget) closeDrawer();
             }}
           >
             <div
@@ -546,7 +563,7 @@ export default function ProjectDocsDrawer({ locale }: ProjectDocsDrawerProps) {
 
                   <button
                     type="button"
-                    onClick={() => setOpen(false)}
+                    onClick={closeDrawer}
                     aria-label={locale === 'vi' ? 'Đóng trình đọc tài liệu' : 'Close documentation reader'}
                     className="inline-flex h-8 w-8 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors hover:border-[#9a7238] hover:text-[#9a7238] cursor-pointer"
                   >
@@ -869,12 +886,16 @@ export default function ProjectDocsDrawer({ locale }: ProjectDocsDrawerProps) {
         )
       : null;
 
+  if (isControlled) {
+    return modalPortal;
+  }
+
   return (
     <>
       <button
         type="button"
         data-testid="project-docs-launcher"
-        onClick={() => setOpen(true)}
+        onClick={() => setInternalOpen(true)}
         aria-label={
           locale === 'vi'
             ? 'Mở Tài Liệu Dự Án & Kiến Trúc Kỹ Thuật'

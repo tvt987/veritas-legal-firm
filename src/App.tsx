@@ -74,6 +74,8 @@ export default function App() {
   const [requestedDeepTab, setRequestedDeepTab] = useState<VeritasDeepTabId>('closing-rfc-brief');
   const [requestSeq, setRequestSeq] = useState<number>(0);
   const [vaultOpen, setVaultOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [docsMounted, setDocsMounted] = useState<boolean>(false);
   const [savedCount, setSavedCount] = useState<number>(() => readInitialVaultCount());
   const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -124,16 +126,28 @@ export default function App() {
     }),
   );
 
+  const deferredExitProceedsM = useDeferredValue(exitProceedsM);
+  const deferredRegime = useDeferredValue(regime);
+  const deferredSeriesBMult = useDeferredValue(seriesBMult);
+  const deferredSeriesAMult = useDeferredValue(seriesAMult);
+  const deferredSeriesACap = useDeferredValue(seriesACap);
+
   const waterfall = useMemo(
     () =>
       solveFiveVesselWaterfall({
-        exit_proceeds_usd: exitProceedsM * 1_000_000,
-        regime,
-        series_b_multiple_override: seriesBMult,
-        series_a_multiple_override: seriesAMult,
-        series_a_cap_multiple_override: seriesACap,
+        exit_proceeds_usd: deferredExitProceedsM * 1_000_000,
+        regime: deferredRegime,
+        series_b_multiple_override: deferredSeriesBMult,
+        series_a_multiple_override: deferredSeriesAMult,
+        series_a_cap_multiple_override: deferredSeriesACap,
       }),
-    [exitProceedsM, regime, seriesBMult, seriesAMult, seriesACap],
+    [
+      deferredExitProceedsM,
+      deferredRegime,
+      deferredSeriesBMult,
+      deferredSeriesAMult,
+      deferredSeriesACap,
+    ],
   );
 
   const deferredWaterfall = useDeferredValue(waterfall);
@@ -141,11 +155,11 @@ export default function App() {
   const theme: ThemeMode = lightingMode === 'evening' ? 'dark' : 'light';
 
   useEffect(() => {
-    const anyModalOpen = vaultOpen || shortcutLegendOpen;
+    const anyModalOpen = vaultOpen || shortcutLegendOpen || docsOpen;
     window.dispatchEvent(
       new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyModalOpen } }),
     );
-  }, [vaultOpen, shortcutLegendOpen]);
+  }, [vaultOpen, shortcutLegendOpen, docsOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -289,6 +303,7 @@ export default function App() {
       if (e.key === 'Escape') {
         setShortcutLegendOpen(false);
         setVaultOpen(false);
+        setDocsOpen(false);
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -345,9 +360,50 @@ export default function App() {
         onJumpSection={handleJumpSection}
         onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
         docsTriggerSlot={
-          <Suspense fallback={null}>
-            <ProjectDocsDrawer locale={locale} />
-          </Suspense>
+          <button
+            type="button"
+            data-testid="project-docs-launcher"
+            onPointerEnter={() => {
+              void import('./components/ProjectDocsDrawer').catch(() => {});
+            }}
+            onFocus={() => {
+              void import('./components/ProjectDocsDrawer').catch(() => {});
+            }}
+            onPointerDown={() => {
+              void import('./components/ProjectDocsDrawer').catch(() => {});
+            }}
+            onClick={() => {
+              setDocsMounted(true);
+              setDocsOpen(true);
+            }}
+            aria-label={
+              locale === 'vi'
+                ? 'Mở Tài Liệu Dự Án & Kiến Trúc Kỹ Thuật'
+                : 'Open Project Docs & Tech Architecture'
+            }
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#9a7238] bg-[#1e3a5f] px-1.5 font-mono-legal text-[10px] font-semibold text-[#f8f5ee] transition-colors hover:bg-[#9a7238] md:px-2.5 md:text-[11px] cursor-pointer"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0 text-[#f3cf7a]"
+            >
+              <path d="M3.5 4.25A1.75 1.75 0 0 1 5.25 2.5H15.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5.25A1.75 1.75 0 0 1 3.5 15.75V4.25Z" />
+              <path d="M6.5 2.5v15" />
+              <path d="M9.25 6.75h4.5" />
+              <path d="M9.25 10h4.5" />
+              <path d="M9.25 13.25h3" />
+            </svg>
+            <span className="md:hidden">Docs</span>
+            <span className="hidden md:inline">
+              {locale === 'vi' ? 'Tài Liệu' : 'Docs & Tech'}
+            </span>
+          </button>
         }
       />
 
@@ -355,18 +411,18 @@ export default function App() {
         <CounselHeroWorkbench
           locale={locale}
           exitProceedsM={exitProceedsM}
-          onExitProceedsMChange={setExitProceedsM}
+          onExitProceedsMChange={(nextM) => startTransition(() => setExitProceedsM(nextM))}
           regime={regime}
-          onRegimeChange={setRegime}
+          onRegimeChange={(nextRegime) => startTransition(() => setRegime(nextRegime))}
           seriesBMult={seriesBMult}
-          onSeriesBMultChange={setSeriesBMult}
+          onSeriesBMultChange={(m) => startTransition(() => setSeriesBMult(m))}
           seriesAMult={seriesAMult}
-          onSeriesAMultChange={setSeriesAMult}
+          onSeriesAMultChange={(m) => startTransition(() => setSeriesAMult(m))}
           seriesACap={seriesACap}
-          onSeriesACapChange={setSeriesACap}
+          onSeriesACapChange={(c) => startTransition(() => setSeriesACap(c))}
           waterfall={waterfall}
           selectedVessel={selectedVessel}
-          onSelectVessel={setSelectedVessel}
+          onSelectVessel={(id) => startTransition(() => setSelectedVessel(id))}
           lightingMode={lightingMode}
           onToggleLighting={handleToggleLighting}
           cutawayActive={cutawayActive}
@@ -374,10 +430,10 @@ export default function App() {
           activeDeskTab={activeDeskTab}
           onChangeDeskTab={handleChangeDeskTab}
           conflictAlert={conflictAlert}
-          onConflictAlertChange={setConflictAlert}
+          onConflictAlertChange={(flag) => startTransition(() => setConflictAlert(flag))}
           onTriggerDeepWorkbench={handleTriggerDeepWorkbench}
           onTelemetryUpdate={handleTelemetryUpdate}
-          onPdpdAuditChange={setPdpdAudit}
+          onPdpdAuditChange={(audit) => startTransition(() => setPdpdAudit(audit))}
         />
 
         {deepMounted ? (
@@ -455,6 +511,16 @@ export default function App() {
         locale={locale}
         onClose={() => setShortcutLegendOpen(false)}
       />
+
+      {docsMounted && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            locale={locale}
+            open={docsOpen}
+            onClose={() => setDocsOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Top-right transient toast (Rule 14: zero fixed bottom-dock overlap!) */}
       {toastMessage && (

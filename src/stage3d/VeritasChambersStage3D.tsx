@@ -1,8 +1,9 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, startTransition, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   CHAMBERS_PHASES,
   createInitialChambersDirectorState,
+  evaluateChambersChoreography,
   getChambersPhaseMeta,
   selectChambersPhase,
   stepChambersDirector,
@@ -10,6 +11,17 @@ import {
   type ChambersDirectorState,
   type ChambersPhaseId,
 } from '../engines/chambersActivityDirector';
+import { ChambersAudioFoley } from '../engines/chambersAudioFoley';
+import {
+  cancelChambersTour,
+  CHAMBERS_TOUR_STOPS,
+  createInitialChambersTourState,
+  getChambersTourStop,
+  jumpToChambersTourStop,
+  startChambersTour,
+  stepChambersTour,
+  type ChambersTourState,
+} from '../engines/chambersGuidedTour';
 import { ClientPerfTelemetryGuard } from '../engines/clientPerfTelemetryGuard';
 import {
   FIVE_VESSEL_LABELS,
@@ -20,9 +32,15 @@ import {
 import { STUDIO_EVENTS, resolveMotionScale } from '../engines/studioRuntime';
 import type { Locale } from '../types/legal';
 import {
+  loadLazyChambersPostFx,
+  type GpuHardwareClass,
+  type LazyChambersPostFxHandle,
+} from './lazyChambersPostFx';
+import {
   buildVeritasChambersScene,
   CUTAWAY_CAMERA_PRESET,
   DESK_CAMERA_PRESETS,
+  resolveChambersShadowConfig,
   type ChambersLightingMode,
   type CounselDeskTabId,
 } from './veritasChambersScene';
@@ -79,8 +97,6 @@ const SOFTWARE_RENDERER_RE =
   /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|microsoft\s+basic\s+render|virtualbox|vmware|swrast/i;
 const INTEGRATED_GPU_RE =
   /intel|iris|uhd|vega|radeon\s+graphics|apple\s+m/i;
-
-type GpuHardwareClass = 'software' | 'integrated' | 'discrete';
 
 let cachedGpuClass: GpuHardwareClass | null = null;
 
@@ -215,6 +231,9 @@ function VeritasChambersStage3DInner({
   const [zoomScale, setZoomScale] = useState(1.0);
   const [activePhase, setActivePhase] = useState<ChambersPhaseId>('brief_review');
   const [autoCycle, setAutoCycle] = useState<boolean>(true);
+  const [tourActive, setTourActive] = useState<boolean>(false);
+  const [tourStopIndex, setTourStopIndex] = useState<number>(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const fpsPillRef = useRef<HTMLSpanElement | null>(null);
@@ -226,6 +245,20 @@ function VeritasChambersStage3DInner({
   const directorRef = useRef<ChambersDirectorState>(
     createInitialChambersDirectorState('brief_review', true),
   );
+  const tourRef = useRef<ChambersTourState>(createInitialChambersTourState());
+  const cameraPoseRef = useRef<{
+    position: [number, number, number];
+    target: [number, number, number];
+    fov: number;
+  }>({
+    position: [0.18, 3.84, 10.85],
+    target: [0.08, 1.76, 0.35],
+    fov: 39,
+  });
+  const audioFoleyRef = useRef<ChambersAudioFoley | null>(null);
+  if (!audioFoleyRef.current) {
+    audioFoleyRef.current = new ChambersAudioFoley();
+  }
   const propsRef = useRef({
     waterfall,
     selectedVessel,
@@ -269,6 +302,7 @@ function VeritasChambersStage3DInner({
   useEffect(() => {
     simPausedRef.current = simPaused;
     guardRef.current?.setPaused(simPaused);
+    audioFoleyRef.current?.setPaused(simPaused || document.hidden);
   }, [simPaused]);
 
   // Trigger dirty-checked scene sync whenever domain/lighting/cutaway props change
@@ -298,6 +332,7 @@ function VeritasChambersStage3DInner({
     const gpuClass = classifyGpuContext(gl);
     cachedGpuClass = gpuClass;
     const isSwiftShader = gpuClass === 'software';
+    const shadowCfg = resolveChambersShadowConfig(isSwiftShader);
     const maxDpr =
       gpuClass === 'software' ? 0.85 : gpuClass === 'integrated' ? 1.25 : 1.5;
     const tierName: 'high-gpu' | 'balanced-swiftshader' = isSwiftShader
@@ -309,7 +344,7 @@ function VeritasChambersStage3DInner({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = isSwiftShader ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = shadowCfg.shadowType;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
 
@@ -333,6 +368,7 @@ function VeritasChambersStage3DInner({
     camera.position.set(0.18, 3.84, 10.85);
 
     const chambers = buildVeritasChambersScene(renderer, isSwiftShader);
+    let postFx: LazyChambersPostFxHandle | null = null;
 
     // Cached bounding rect + dirty-guarded resize + hardware adaptive DPR step-down
     let lastW = 0;
@@ -365,6 +401,7 @@ function VeritasChambersStage3DInner({
 
       renderer.setPixelRatio(currentDpr);
       renderer.setSize(w, h, false);
+      postFx?.setSize(w, h, currentDpr);
       const aspect = w / h;
       camera.aspect = aspect;
       camera.fov = aspect < 1.15 ? 49 : 39;
@@ -379,6 +416,7 @@ function VeritasChambersStage3DInner({
     const syncSceneNow = () => {
       const p = propsRef.current;
       const litChanged = chambers.applyLighting(p.lightingMode, renderer);
+      postFx?.setEveningMode(p.lightingMode === 'evening');
       chambers.syncDomainState(
         p.waterfall,
         p.selectedVessel,
@@ -401,6 +439,32 @@ function VeritasChambersStage3DInner({
     } catch {
       // Ignore headless shader prewarm warnings
     }
+
+    // Lazy discrete-GPU-only bloom composer (bypassed completely on SwiftShader & integrated GPUs)
+    let disposed = false;
+    void loadLazyChambersPostFx(
+      gpuClass,
+      renderer,
+      chambers.scene,
+      camera,
+      lastW,
+      lastH,
+      currentDpr,
+    ).then((handle) => {
+      if (!handle) return;
+      if (disposed) {
+        handle.dispose();
+        return;
+      }
+      postFx = handle;
+      postFx.setEveningMode(propsRef.current.lightingMode === 'evening');
+    });
+
+    const cancelActiveTourFromManualInput = () => {
+      if (!tourRef.current.active) return;
+      tourRef.current = cancelChambersTour(tourRef.current);
+      startTransition(() => setTourActive(false));
+    };
 
     // Pointer Orbit + Throttled Hover (>=50ms) + Click Raycasting on the 5 Waterfall Vessels
     const raycaster = new THREE.Raycaster();
@@ -446,6 +510,9 @@ function VeritasChambersStage3DInner({
         const dy = e.clientY - prevY;
         prevX = e.clientX;
         prevY = e.clientY;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 4) {
+          cancelActiveTourFromManualInput();
+        }
         orbitRef.current.yaw = Math.max(-0.78, Math.min(0.78, orbitRef.current.yaw + dx * 0.0055));
         orbitRef.current.pitch = Math.max(-0.28, Math.min(0.32, orbitRef.current.pitch + dy * 0.004));
         return;
@@ -477,6 +544,7 @@ function VeritasChambersStage3DInner({
         const vid = pickVesselAtClient(e.clientX, e.clientY);
         if (vid) {
           propsRef.current.onSelectVessel(vid);
+          audioFoleyRef.current?.playSealClick();
         }
       }
     };
@@ -494,6 +562,7 @@ function VeritasChambersStage3DInner({
         return;
       }
       e.preventDefault();
+      cancelActiveTourFromManualInput();
       const step = e.deltaY > 0 ? 1.08 : 0.92;
       setZoomScale((prev) => Math.min(1.42, Math.max(0.72, Number((prev * step).toFixed(3)))));
     };
@@ -519,7 +588,11 @@ function VeritasChambersStage3DInner({
     let docHidden = document.hidden;
     let inView = true;
     let externalPaused = false;
-    let disposed = false;
+
+    const syncAudioPause = () => {
+      audioFoleyRef.current?.setPaused(docHidden || externalPaused || simPausedRef.current);
+    };
+    syncAudioPause();
 
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => handleResize()) : null;
@@ -541,6 +614,7 @@ function VeritasChambersStage3DInner({
 
     const onVisibilityChange = () => {
       docHidden = document.hidden;
+      syncAudioPause();
       if (!docHidden && inView && !externalPaused) scheduleNextTick();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -550,6 +624,7 @@ function VeritasChambersStage3DInner({
       if (externalPaused === nextPaused) return;
       externalPaused = nextPaused;
       telemetryGuard.setPaused(externalPaused || simPausedRef.current);
+      syncAudioPause();
       if (externalPaused) {
         if (rafHandle !== null) {
           window.cancelAnimationFrame(rafHandle);
@@ -570,6 +645,7 @@ function VeritasChambersStage3DInner({
     // Studio global hotkeys (Space toggle pause, R reset camera)
     const onToggleSimEvent = () => setSimPaused((p) => !p);
     const onResetCamEvent = () => {
+      cancelActiveTourFromManualInput();
       orbitRef.current = { yaw: 0, pitch: 0 };
       setZoomScale(1.0);
     };
@@ -718,6 +794,7 @@ function VeritasChambersStage3DInner({
             currentDpr = nextDpr;
             renderer.setPixelRatio(currentDpr);
             renderer.setSize(lastW, lastH, false);
+            postFx?.setSize(lastW, lastH, currentDpr);
             shadowSkipFrames = Math.max(shadowSkipFrames, 2);
           }
         } else {
@@ -736,35 +813,94 @@ function VeritasChambersStage3DInner({
         const nextDirector = stepChambersDirector(directorRef.current, effectiveDt);
         directorRef.current = nextDirector;
         if (nextDirector.phase !== prevPhase) {
-          setActivePhase(nextDirector.phase);
+          audioFoleyRef.current?.playPhaseCue(nextDirector.phase);
+          startTransition(() => setActivePhase(nextDirector.phase));
         }
       }
 
       const p = propsRef.current;
-      const preset = p.cutawayActive
-        ? CUTAWAY_CAMERA_PRESET
-        : DESK_CAMERA_PRESETS[p.activeDeskTab] ?? DESK_CAMERA_PRESETS.waterfall;
+      const aspectRatio = lastW / Math.max(lastH, 1);
+      const isNarrowViewport = aspectRatio < 1.15;
 
-      const baseVec = desiredPos.set(
-        preset.position[0],
-        preset.position[1] + orbitRef.current.pitch * 2.2,
-        preset.position[2],
-      );
-      desiredLook.set(preset.target[0], preset.target[1], preset.target[2]);
+      if (tourRef.current.active) {
+        const tourDt = simPausedRef.current
+          ? 0
+          : Math.min(Math.max(Number.isFinite(rawDtSec) ? rawDtSec : 0.016, 0), 0.15);
+        const step = stepChambersTour(tourRef.current, tourDt);
+        tourRef.current = step.state;
+        if (step.arrivedStopIndex !== null) {
+          audioFoleyRef.current?.playSealClick();
+        }
+        if (step.transitionedStopIndex !== null) {
+          const nextStop = getChambersTourStop(step.transitionedStopIndex);
+          directorRef.current = selectChambersPhase(
+            directorRef.current,
+            nextStop.linkedPhase,
+            true,
+          );
+          audioFoleyRef.current?.playPhaseCue(nextStop.linkedPhase);
+          startTransition(() => {
+            setTourStopIndex(nextStop.index);
+            setActivePhase(nextStop.linkedPhase);
+            setAutoCycle(false);
+          });
+        }
+        if (step.pose) {
+          desiredPos.set(step.pose.position[0], step.pose.position[1], step.pose.position[2]);
+          desiredLook.set(step.pose.target[0], step.pose.target[1], step.pose.target[2]);
+          if (isNarrowViewport) {
+            desiredPos.sub(desiredLook).multiplyScalar(1.18).add(desiredLook);
+          }
+          camera.position.copy(desiredPos);
+          camLookTarget.copy(desiredLook);
+          const targetFov = isNarrowViewport ? step.pose.fov + 8 : step.pose.fov;
+          if (Math.abs(camera.fov - targetFov) > 0.05) {
+            camera.fov = targetFov;
+            camera.updateProjectionMatrix();
+          }
+          camera.lookAt(camLookTarget);
+        }
+      } else {
+        const preset = p.cutawayActive
+          ? CUTAWAY_CAMERA_PRESET
+          : DESK_CAMERA_PRESETS[p.activeDeskTab] ?? DESK_CAMERA_PRESETS.waterfall;
 
-      // Apply yaw rotation + modifier-gated zoom scale (+ mobile aspect pullback for all 5 vessels)
-      const mobilePullback = lastW / Math.max(lastH, 1) < 1.15 ? 1.24 : 1.0;
-      baseVec.sub(desiredLook).multiplyScalar(zoomScaleRef.current * mobilePullback);
-      const cosY = Math.cos(orbitRef.current.yaw);
-      const sinY = Math.sin(orbitRef.current.yaw);
-      const rx = baseVec.x * cosY + baseVec.z * sinY;
-      const rz = -baseVec.x * sinY + baseVec.z * cosY;
-      baseVec.set(rx + desiredLook.x, baseVec.y + desiredLook.y, rz + desiredLook.z);
+        const baseVec = desiredPos.set(
+          preset.position[0],
+          preset.position[1] + orbitRef.current.pitch * 2.2,
+          preset.position[2],
+        );
+        desiredLook.set(preset.target[0], preset.target[1], preset.target[2]);
 
-      const camAlpha = bootFrames === 0 ? 1.0 : 1 - Math.exp(-6.0 * Math.max(dt, 0.016));
-      camera.position.lerp(baseVec, camAlpha);
-      camLookTarget.lerp(desiredLook, camAlpha);
-      camera.lookAt(camLookTarget);
+        // Apply yaw rotation + modifier-gated zoom scale (+ mobile aspect pullback for all 5 vessels)
+        const mobilePullback = isNarrowViewport ? 1.24 : 1.0;
+        baseVec.sub(desiredLook).multiplyScalar(zoomScaleRef.current * mobilePullback);
+        const cosY = Math.cos(orbitRef.current.yaw);
+        const sinY = Math.sin(orbitRef.current.yaw);
+        const rx = baseVec.x * cosY + baseVec.z * sinY;
+        const rz = -baseVec.x * sinY + baseVec.z * cosY;
+        baseVec.set(rx + desiredLook.x, baseVec.y + desiredLook.y, rz + desiredLook.z);
+
+        const camAlpha = bootFrames === 0 ? 1.0 : 1 - Math.exp(-6.0 * Math.max(dt, 0.016));
+        camera.position.lerp(baseVec, camAlpha);
+        camLookTarget.lerp(desiredLook, camAlpha);
+        const targetFov = isNarrowViewport ? 49 : preset.fov;
+        if (Math.abs(camera.fov - targetFov) > 0.05) {
+          camera.fov += (targetFov - camera.fov) * camAlpha;
+          camera.updateProjectionMatrix();
+        }
+        camera.lookAt(camLookTarget);
+      }
+
+      // Mutate pre-allocated camera snapshot for smooth Guided Tour starts (zero allocations!)
+      const poseSnap = cameraPoseRef.current;
+      poseSnap.position[0] = camera.position.x;
+      poseSnap.position[1] = camera.position.y;
+      poseSnap.position[2] = camera.position.z;
+      poseSnap.target[0] = camLookTarget.x;
+      poseSnap.target[1] = camLookTarget.y;
+      poseSnap.target[2] = camLookTarget.z;
+      poseSnap.fov = camera.fov;
 
       chambers.stepAnimation(
         Math.max(dt, 0.016),
@@ -773,9 +909,27 @@ function VeritasChambersStage3DInner({
         directorRef.current.phaseElapsedSec,
       );
 
+      // Trigger synchronized mahogany gavel tap foley on gavel impact rising edge (only when sound ON)
+      if (
+        directorRef.current.phase === 'final_award' &&
+        audioFoleyRef.current?.isEnabled()
+      ) {
+        const curImpact = evaluateChambersChoreography(
+          'final_award',
+          directorRef.current.phaseElapsedSec,
+          elapsedSec,
+        ).partnerGavelImpact;
+        if (curImpact > 0.62 && prevGavelImpact <= 0.62) {
+          audioFoleyRef.current.playGavelTap();
+        }
+        prevGavelImpact = curImpact;
+      } else {
+        prevGavelImpact = 0;
+      }
+
       // Update projected 3D vessel callout card position via direct DOM transform (Rule 9: zero rAF setState!)
       const calloutEl = calloutOverlayRef.current;
-      if (calloutEl && lastW > 320 && lastH > 240) {
+      if (calloutEl && lastW > 320 && lastH > 240 && !tourRef.current.active) {
         const anchor = chambers.vesselAnchors[p.selectedVessel];
         projScratch.set(anchor[0], anchor[1], anchor[2]).project(camera);
         const sx = (projScratch.x * 0.5 + 0.5) * lastW;
@@ -791,7 +945,11 @@ function VeritasChambersStage3DInner({
       if (recordSample) {
         telemetryGuard.beginFrame(performance.now());
       }
-      renderer.render(chambers.scene, camera);
+      if (postFx) {
+        postFx.render();
+      } else {
+        renderer.render(chambers.scene, camera);
+      }
       lastRenderDoneMs = performance.now();
       if (recordSample) {
         telemetryGuard.endFrame(lastRenderDoneMs);
@@ -812,6 +970,7 @@ function VeritasChambersStage3DInner({
       scheduleNextTick();
     };
 
+    let prevGavelImpact = 0;
     scheduleNextTick();
 
     return () => {
@@ -838,6 +997,10 @@ function VeritasChambersStage3DInner({
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
 
+      audioFoleyRef.current?.dispose();
+      audioFoleyRef.current = null;
+      postFx?.dispose();
+      postFx = null;
       telemetryGuard.dispose();
       chambers.dispose();
       renderer.dispose();
@@ -880,17 +1043,73 @@ function VeritasChambersStage3DInner({
     : 'FULL MONUMENT';
 
   const activePhaseMeta = getChambersPhaseMeta(activePhase);
+  const activeTourStop = getChambersTourStop(tourStopIndex);
 
   const handleSelectPhase = (phaseId: ChambersPhaseId) => {
     directorRef.current = selectChambersPhase(directorRef.current, phaseId, true);
-    setActivePhase(phaseId);
-    setAutoCycle(false);
+    audioFoleyRef.current?.playPhaseCue(phaseId);
+    startTransition(() => {
+      setActivePhase(phaseId);
+      setAutoCycle(false);
+    });
   };
 
   const handleToggleAutoCycle = () => {
     const next = toggleChambersAutoCycle(directorRef.current);
     directorRef.current = next;
-    setAutoCycle(next.autoCycle);
+    startTransition(() => setAutoCycle(next.autoCycle));
+  };
+
+  const handleToggleTour = () => {
+    if (tourRef.current.active) {
+      tourRef.current = cancelChambersTour(tourRef.current);
+      startTransition(() => setTourActive(false));
+      return;
+    }
+    const snap = cameraPoseRef.current;
+    orbitRef.current = { yaw: 0, pitch: 0 };
+    zoomScaleRef.current = 1.0;
+    const firstStop = getChambersTourStop(0);
+    tourRef.current = startChambersTour(snap.position, snap.target, snap.fov, 0);
+    directorRef.current = selectChambersPhase(directorRef.current, firstStop.linkedPhase, true);
+    audioFoleyRef.current?.playSealClick();
+    startTransition(() => {
+      setZoomScale(1.0);
+      setTourStopIndex(0);
+      setTourActive(true);
+      setActivePhase(firstStop.linkedPhase);
+      setAutoCycle(false);
+    });
+  };
+
+  const handleJumpTourStop = (idx: number) => {
+    const snap = cameraPoseRef.current;
+    const targetStop = getChambersTourStop(idx);
+    orbitRef.current = { yaw: 0, pitch: 0 };
+    zoomScaleRef.current = 1.0;
+    tourRef.current = jumpToChambersTourStop(
+      tourRef.current,
+      targetStop.index,
+      snap.position,
+      snap.target,
+      snap.fov,
+    );
+    directorRef.current = selectChambersPhase(directorRef.current, targetStop.linkedPhase, true);
+    audioFoleyRef.current?.playPhaseCue(targetStop.linkedPhase);
+    startTransition(() => {
+      setZoomScale(1.0);
+      setTourStopIndex(targetStop.index);
+      setTourActive(true);
+      setActivePhase(targetStop.linkedPhase);
+      setAutoCycle(false);
+    });
+  };
+
+  const handleToggleSound = () => {
+    const foley = audioFoleyRef.current;
+    if (!foley) return;
+    const nextOn = foley.toggle();
+    setSoundEnabled(nextOn);
   };
 
   const isEvening = lightingMode === 'evening';
@@ -931,10 +1150,12 @@ function VeritasChambersStage3DInner({
       <div className="relative h-[360px] w-full overflow-hidden rounded-lg border border-[#9a7238]/35 bg-[#f4efe6] sm:h-[596px] lg:h-[602px]">
         <div ref={canvasHostRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
-        {/* Dynamic 3D Projected Vessel Callout Card (Desktop/Tablet >=640px; Subtitle updates live via syncState) */}
+        {/* Dynamic 3D Projected Vessel Callout Card (hidden during Guided Tour for unobstructed close-up framing!) */}
         <div
           ref={calloutOverlayRef}
-          className={`pointer-events-none absolute left-0 top-0 z-10 hidden w-[202px] rounded border px-2.5 py-1.5 shadow-sm sm:block ${hudPillSurface}`}
+          className={`pointer-events-none absolute left-0 top-0 z-10 w-[202px] rounded border px-2.5 py-1.5 shadow-sm ${
+            tourActive ? 'hidden' : 'hidden sm:block'
+          } ${hudPillSurface}`}
           style={{ transform: 'translate3d(24px, 72px, 0)' }}
         >
           <div className="font-mono-legal text-[9px] font-bold uppercase tracking-[0.08em] text-[#9a7238]">
@@ -1010,9 +1231,13 @@ function VeritasChambersStage3DInner({
           <button
             type="button"
             aria-label="Zoom in 3D stage"
-            onClick={() =>
-              setZoomScale((z) => Math.max(0.72, Number((z * 0.9).toFixed(3))))
-            }
+            onClick={() => {
+              if (tourRef.current.active) {
+                tourRef.current = cancelChambersTour(tourRef.current);
+                setTourActive(false);
+              }
+              setZoomScale((z) => Math.max(0.72, Number((z * 0.9).toFixed(3))));
+            }}
             className={`h-6 w-6 rounded border font-mono-legal text-xs font-bold cursor-pointer ${hudPillSurface}`}
           >
             +
@@ -1020,9 +1245,13 @@ function VeritasChambersStage3DInner({
           <button
             type="button"
             aria-label="Zoom out 3D stage"
-            onClick={() =>
-              setZoomScale((z) => Math.min(1.42, Number((z * 1.1).toFixed(3))))
-            }
+            onClick={() => {
+              if (tourRef.current.active) {
+                tourRef.current = cancelChambersTour(tourRef.current);
+                setTourActive(false);
+              }
+              setZoomScale((z) => Math.min(1.42, Number((z * 1.1).toFixed(3))));
+            }}
             className={`h-6 w-6 rounded border font-mono-legal text-xs font-bold cursor-pointer ${hudPillSurface}`}
           >
             -
@@ -1031,6 +1260,10 @@ function VeritasChambersStage3DInner({
             type="button"
             aria-label="Reset 3D camera"
             onClick={() => {
+              if (tourRef.current.active) {
+                tourRef.current = cancelChambersTour(tourRef.current);
+                setTourActive(false);
+              }
               orbitRef.current = { yaw: 0, pitch: 0 };
               setZoomScale(1.0);
             }}
@@ -1055,7 +1288,7 @@ function VeritasChambersStage3DInner({
         </div>
       </div>
 
-      {/* Wave 18 Chambers Living Proceeding Bar (4 Clickable Choreography Phases + Auto-Cycle) */}
+      {/* Wave 18-19F Chambers Living Proceeding Bar (4 Choreography Phases + Guided Tour + Procedural Foley) */}
       <div
         data-testid="chambers-proceeding-bar"
         className={`mt-2 rounded-lg border px-2.5 py-2 ${
@@ -1070,48 +1303,192 @@ function VeritasChambersStage3DInner({
             <span className="shrink-0 font-mono-legal text-[10px] font-bold uppercase tracking-[0.10em] text-[#9a7238]">
               {locale === 'vi' ? 'PHIÊN PHÒNG LUẬT SỐNG' : 'CHAMBERS PROCEEDING'}
             </span>
-            <span className="hidden truncate font-mono-legal text-[10px] opacity-80 xl:inline">
+            <span className="hidden truncate font-mono-legal text-[10px] opacity-80 2xl:inline">
               · {locale === 'vi' ? activePhaseMeta.summaryVi : activePhaseMeta.summaryEn}
             </span>
           </div>
 
-          <button
-            type="button"
-            data-testid="chambers-autocycle-btn"
-            aria-pressed={autoCycle}
-            onClick={handleToggleAutoCycle}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
-              autoCycle
-                ? 'border-[#9a7238] bg-[#9a7238] text-[#f8f5ee]'
-                : isEvening
-                ? 'border-[#c89b3c]/40 bg-[#182236] text-[#e7decb] hover:border-[#c89b3c]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[#9a7238]'
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {/* 4-Stop Guided Cinematic Camera Tour Pill */}
+            <button
+              type="button"
+              data-testid="chambers-tour-btn"
+              aria-pressed={tourActive}
+              aria-label={
+                locale === 'vi'
+                  ? tourActive
+                    ? 'Dừng Tour Camera 3D'
+                    : 'Bắt đầu Tour Camera 3D'
+                  : tourActive
+                  ? 'Stop Guided Camera Tour'
+                  : 'Start 4-Stop Guided Camera Tour'
+              }
+              onClick={handleToggleTour}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
+                tourActive
+                  ? 'border-[#1e3a5f] bg-[#1e3a5f] text-[#f8f5ee]'
+                  : isEvening
+                  ? 'border-[#c89b3c]/40 bg-[#182236] text-[#e7decb] hover:border-[#c89b3c]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[#9a7238]'
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                className="h-3 w-3 shrink-0"
+              >
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M6.5 5.75L10.75 8L6.5 10.25V5.75Z" fill="currentColor" stroke="none" />
+              </svg>
+              <span>
+                {tourActive
+                  ? `Tour ${activeTourStop.code}/04`
+                  : locale === 'vi'
+                  ? 'Tour 3D'
+                  : 'Tour'}
+              </span>
+            </button>
+
+            {/* Opt-In Procedural Web Audio Chambers Foley Pill (OFF by default!) */}
+            <button
+              type="button"
+              data-testid="chambers-sound-btn"
+              aria-pressed={soundEnabled}
+              aria-label={
+                locale === 'vi'
+                  ? soundEnabled
+                    ? 'Tắt âm thanh phòng luật'
+                    : 'Bật âm thanh phòng luật'
+                  : soundEnabled
+                  ? 'Mute chambers foley audio'
+                  : 'Enable chambers foley audio'
+              }
+              onClick={handleToggleSound}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
+                soundEnabled
+                  ? 'border-[#15803d] bg-[#15803d] text-[#f8f5ee]'
+                  : isEvening
+                  ? 'border-[#c89b3c]/40 bg-[#182236] text-[#e7decb] hover:border-[#c89b3c]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[#9a7238]'
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3 w-3 shrink-0"
+              >
+                <path d="M2.5 6.25H5.25L8.75 3.5V12.5L5.25 9.75H2.5V6.25Z" />
+                {soundEnabled ? (
+                  <>
+                    <path d="M11 6C11.75 6.75 11.75 9.25 11 10" />
+                    <path d="M12.8 4.5C14.2 6.2 14.2 9.8 12.8 11.5" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M11 6L14 10" />
+                    <path d="M14 6L11 10" />
+                  </>
+                )}
+              </svg>
+              <span>
+                {locale === 'vi'
+                  ? soundEnabled
+                    ? 'Âm Thanh: BẬT'
+                    : 'Âm Thanh: TẮT'
+                  : soundEnabled
+                  ? 'Sound: ON'
+                  : 'Sound: OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="chambers-autocycle-btn"
+              aria-pressed={autoCycle}
+              onClick={handleToggleAutoCycle}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono-legal text-[10px] font-semibold transition-colors cursor-pointer ${
+                autoCycle
+                  ? 'border-[#9a7238] bg-[#9a7238] text-[#f8f5ee]'
+                  : isEvening
+                  ? 'border-[#c89b3c]/40 bg-[#182236] text-[#e7decb] hover:border-[#c89b3c]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[#9a7238]'
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                className="h-3 w-3 shrink-0"
+              >
+                <path d="M13 8a5 5 0 0 1-8.5 3.5" strokeLinecap="round" />
+                <path d="M3 8a5 5 0 0 1 8.5-3.5" strokeLinecap="round" />
+                <path d="M11.5 2.5v2.5H9" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M4.5 13.5V11H7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>
+                {locale === 'vi'
+                  ? autoCycle
+                    ? 'Tự Động: BẬT'
+                    : 'Tự Động: TẮT'
+                  : autoCycle
+                  ? 'Auto-Cycle: ON'
+                  : 'Auto-Cycle: OFF'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Active 4-Stop Guided Tour Navigator Strip (cleanly docked below canvas, 0% actor occlusion) */}
+        {tourActive && (
+          <div
+            data-testid="chambers-tour-strip"
+            className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5 font-mono-legal text-[10px] ${
+              isEvening
+                ? 'border-[#c89b3c]/35 bg-[#152035] text-[#f5f1e8]'
+                : 'border-[#1e3a5f]/25 bg-[#f1ecdf] text-[#141a24]'
             }`}
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              className="h-3 w-3 shrink-0"
-            >
-              <path d="M13 8a5 5 0 0 1-8.5 3.5" strokeLinecap="round" />
-              <path d="M3 8a5 5 0 0 1 8.5-3.5" strokeLinecap="round" />
-              <path d="M11.5 2.5v2.5H9" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M4.5 13.5V11H7" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span>
-              {locale === 'vi'
-                ? autoCycle
-                  ? 'Tự Động: BẬT'
-                  : 'Tự Động: TẮT'
-                : autoCycle
-                ? 'Auto-Cycle: ON'
-                : 'Auto-Cycle: OFF'}
-            </span>
-          </button>
-        </div>
+            <div className="min-w-0 truncate">
+              <span className="font-bold text-[#9a7238]">{activeTourStop.code}/04</span>{' '}
+              <span className="font-semibold">
+                {locale === 'vi' ? activeTourStop.titleVi : activeTourStop.titleEn}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {CHAMBERS_TOUR_STOPS.map((stop) => {
+                const isCurr = stop.index === tourStopIndex;
+                return (
+                  <button
+                    key={stop.id}
+                    type="button"
+                    data-testid={`tour-stop-${stop.code}`}
+                    onClick={() => handleJumpTourStop(stop.index)}
+                    aria-label={`${stop.code} ${locale === 'vi' ? stop.titleVi : stop.titleEn}`}
+                    className={`rounded border px-1.5 py-0.5 text-[9px] font-bold transition-colors cursor-pointer ${
+                      isCurr
+                        ? 'border-[#1e3a5f] bg-[#1e3a5f] text-[#f8f5ee]'
+                        : isEvening
+                        ? 'border-[#c89b3c]/35 bg-[#101829] text-[#e7decb] hover:border-[#c89b3c]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[#9a7238]'
+                    }`}
+                  >
+                    {stop.code}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div
           role="group"

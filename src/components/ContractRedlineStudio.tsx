@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, startTransition, useDeferredValue, useMemo, useState } from 'react';
 import type { Locale, RedlineClauseId, RedlinePosture } from '../types/legal';
 import {
   compareContractClause,
@@ -60,26 +60,32 @@ export function ContractRedlineStudio({ locale, onExportMemo }: ContractRedlineS
   );
 
   const activeProposedText = customDraft ?? activeTemplate.postures[posture];
+  const deferredClauseId = useDeferredValue(selectedClauseId);
+  const deferredPosture = useDeferredValue(posture);
+  const deferredProposedText = useDeferredValue(activeProposedText);
 
-  const comparison = useMemo(
-    () =>
-      compareContractClause({
-        clauseId: selectedClauseId,
-        posture,
-        baselineText: activeTemplate.postures['vendor-standard'],
-        proposedText: activeProposedText,
-      }),
-    [selectedClauseId, posture, activeTemplate, activeProposedText]
-  );
+  const comparison = useMemo(() => {
+    const tmpl = getRedlineClauseById(deferredClauseId);
+    return compareContractClause({
+      clauseId: deferredClauseId,
+      posture: deferredPosture,
+      baselineText: tmpl.postures['vendor-standard'],
+      proposedText: deferredProposedText,
+    });
+  }, [deferredClauseId, deferredPosture, deferredProposedText]);
 
   const handleSelectClause = (id: RedlineClauseId) => {
-    setSelectedClauseId(id);
-    setCustomDraft(null);
+    startTransition(() => {
+      setSelectedClauseId(id);
+      setCustomDraft(null);
+    });
   };
 
   const handleSelectPosture = (nextPosture: RedlinePosture) => {
-    setPosture(nextPosture);
-    setCustomDraft(null);
+    startTransition(() => {
+      setPosture(nextPosture);
+      setCustomDraft(null);
+    });
   };
 
   const handleExport = (format: 'md' | 'txt') => {

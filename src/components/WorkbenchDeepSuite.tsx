@@ -1,4 +1,13 @@
-import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  memo,
+  startTransition,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { sha256Hex } from '../engines/conflictBookingEngine';
 import {
   buildSavedDraftRecord,
@@ -165,13 +174,16 @@ function WorkbenchDeepSuiteInner({
   );
   const [latestBooking, setLatestBooking] = useState<ConsultationBooking | null>(null);
 
+  const deferredContractConfig = useDeferredValue(contractConfig);
+  const deferredRetainerInput = useDeferredValue(retainerInput);
+
   const riskReport = useMemo(
-    () => (activeTab === 'contract-studio' ? evaluateContractRisk(contractConfig) : null),
-    [activeTab, contractConfig],
+    () => (activeTab === 'contract-studio' ? evaluateContractRisk(deferredContractConfig) : null),
+    [activeTab, deferredContractConfig],
   );
   const retainerEstimate = useMemo(
-    () => (activeTab === 'consultation' ? estimateCorporateRetainer(retainerInput) : null),
-    [activeTab, retainerInput],
+    () => (activeTab === 'consultation' ? estimateCorporateRetainer(deferredRetainerInput) : null),
+    [activeTab, deferredRetainerInput],
   );
 
   // Wave 13 Closing Memo & Architecture RFC Proof Brief Dossier
@@ -312,12 +324,14 @@ function WorkbenchDeepSuiteInner({
   // Contract Studio handlers
   const handleChangeTemplate = (templateId: ContractTemplateId) => {
     const tmpl = getTemplateById(templateId);
-    setContractConfig((prev) => ({
-      ...prev,
-      templateId,
-      contractValueVnd: tmpl.defaultValueVnd,
-      enabledClauses: [...tmpl.recommendedClauses],
-    }));
+    startTransition(() => {
+      setContractConfig((prev) => ({
+        ...prev,
+        templateId,
+        contractValueVnd: tmpl.defaultValueVnd,
+        enabledClauses: [...tmpl.recommendedClauses],
+      }));
+    });
   };
 
   const handleUpdateContractConfig = (patch: Partial<ContractDraftConfig>) => {
@@ -325,35 +339,43 @@ function WorkbenchDeepSuiteInner({
   };
 
   const handleToggleClause = (clauseId: ClauseId) => {
-    setContractConfig((prev) => {
-      const exists = prev.enabledClauses.includes(clauseId);
-      const next = exists
-        ? prev.enabledClauses.filter((id) => id !== clauseId)
-        : [...prev.enabledClauses, clauseId];
-      return { ...prev, enabledClauses: next };
+    startTransition(() => {
+      setContractConfig((prev) => {
+        const exists = prev.enabledClauses.includes(clauseId);
+        const next = exists
+          ? prev.enabledClauses.filter((id) => id !== clauseId)
+          : [...prev.enabledClauses, clauseId];
+        return { ...prev, enabledClauses: next };
+      });
     });
   };
 
   const handleApplyPreset = (preset: 'full' | 'recommended' | 'stress-test') => {
     if (preset === 'full') {
-      setContractConfig((prev) => ({
-        ...prev,
-        enabledClauses: LEGAL_CLAUSES.map((c) => c.id),
-      }));
+      startTransition(() => {
+        setContractConfig((prev) => ({
+          ...prev,
+          enabledClauses: LEGAL_CLAUSES.map((c) => c.id),
+        }));
+      });
       return;
     }
     if (preset === 'recommended') {
       const tmpl = getTemplateById(contractConfig.templateId);
-      setContractConfig((prev) => ({
-        ...prev,
-        enabledClauses: [...tmpl.recommendedClauses],
-      }));
+      startTransition(() => {
+        setContractConfig((prev) => ({
+          ...prev,
+          enabledClauses: [...tmpl.recommendedClauses],
+        }));
+      });
       return;
     }
-    setContractConfig((prev) => ({
-      ...prev,
-      enabledClauses: ['force_majeure', 'non_solicitation'],
-    }));
+    startTransition(() => {
+      setContractConfig((prev) => ({
+        ...prev,
+        enabledClauses: ['force_majeure', 'non_solicitation'],
+      }));
+    });
   };
 
   const handleSaveDraft = () => {

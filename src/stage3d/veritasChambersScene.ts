@@ -186,6 +186,21 @@ function createFlutedChaliceGeometry(
   return normalized;
 }
 
+export interface ChambersShadowConfig {
+  readonly mapSize: 512 | 1024;
+  readonly shadowType: THREE.ShadowMapType;
+}
+
+/**
+ * Clamps shadow maps strictly to 512 BasicShadowMap on SwiftShader (eliminates 9-tap PCF
+ * software stalls) and <=1024 PCFSoftShadowMap on discrete/integrated GPUs.
+ */
+export function resolveChambersShadowConfig(isSwiftShader: boolean): ChambersShadowConfig {
+  return isSwiftShader
+    ? { mapSize: 512, shadowType: THREE.BasicShadowMap }
+    : { mapSize: 1024, shadowType: THREE.PCFSoftShadowMap };
+}
+
 export function buildVeritasChambersScene(
   renderer: THREE.WebGLRenderer,
   isSwiftShader: boolean,
@@ -193,6 +208,7 @@ export function buildVeritasChambersScene(
   const registry = new StageDisposableRegistry();
   const textures = createChambersTextureBundle(registry, isSwiftShader);
   const pmremPair = createChambersPmremPair(renderer);
+  const shadowCfg = resolveChambersShadowConfig(isSwiftShader);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#f4efe6');
@@ -205,15 +221,14 @@ export function buildVeritasChambersScene(
   const keyLight = new THREE.DirectionalLight('#fff6e5', 2.05);
   keyLight.position.set(6.5, 11.5, 7.5);
   keyLight.castShadow = true;
-  const shadowRes = isSwiftShader ? 512 : 1024;
-  keyLight.shadow.mapSize.set(shadowRes, shadowRes);
+  keyLight.shadow.mapSize.set(shadowCfg.mapSize, shadowCfg.mapSize);
   keyLight.shadow.camera.near = 1.5;
   keyLight.shadow.camera.far = 28;
   keyLight.shadow.camera.left = -7.2;
   keyLight.shadow.camera.right = 7.2;
   keyLight.shadow.camera.top = 7.5;
   keyLight.shadow.camera.bottom = -3.8;
-  keyLight.shadow.bias = -0.0006;
+  keyLight.shadow.bias = isSwiftShader ? -0.0012 : -0.0006;
   scene.add(keyLight);
 
   const rimLight = new THREE.DirectionalLight('#bfd6f5', 0.85);
@@ -318,7 +333,10 @@ export function buildVeritasChambersScene(
 
   // 6 Batched Fluted Carrara Pilaster Columns along z = -2.58 (1 InstancedMesh draw call)
   const pilasterGeo = registry.track(
-    normalizeWorldBoxUVs(new THREE.CylinderGeometry(0.22, 0.25, 4.52, 28, 4), 0.5),
+    normalizeWorldBoxUVs(
+      new THREE.CylinderGeometry(0.22, 0.25, 4.52, isSwiftShader ? 18 : 28, isSwiftShader ? 1 : 4),
+      0.5,
+    ),
   );
   const pilasters = new THREE.InstancedMesh(pilasterGeo, carraraArchMat, 6);
   pilasters.castShadow = true;
@@ -471,7 +489,10 @@ export function buildVeritasChambersScene(
   scene.add(crownGroup);
 
   const outerCrownGeo = registry.track(
-    normalizeWorldBoxUVs(new THREE.TorusGeometry(0.76, 0.082, 18, 56), 0.55),
+    normalizeWorldBoxUVs(
+      new THREE.TorusGeometry(0.76, 0.082, isSwiftShader ? 12 : 18, isSwiftShader ? 32 : 56),
+      0.55,
+    ),
   );
   outerCrownGeo.rotateX(Math.PI / 2);
   const outerCrown = new THREE.Mesh(outerCrownGeo, crownAnisoMat);
@@ -480,7 +501,10 @@ export function buildVeritasChambersScene(
   crownGroup.add(outerCrown);
 
   const innerCrownGeo = registry.track(
-    normalizeWorldBoxUVs(new THREE.TorusGeometry(0.52, 0.046, 14, 48), 0.55),
+    normalizeWorldBoxUVs(
+      new THREE.TorusGeometry(0.52, 0.046, isSwiftShader ? 10 : 14, isSwiftShader ? 28 : 48),
+      0.55,
+    ),
   );
   innerCrownGeo.rotateX(Math.PI / 2 - 0.28);
   const innerCrown = new THREE.Mesh(innerCrownGeo, crownAnisoMat);
@@ -536,7 +560,7 @@ export function buildVeritasChambersScene(
 
     // Precision-Lathed Fluted Carrara-Alabaster Chalice (CarraraMarbleVesselGLSL)
     const chaliceGeo = registry.track(
-      createFlutedChaliceGeometry(vp.radius, vp.height, isSwiftShader ? 32 : 48),
+      createFlutedChaliceGeometry(vp.radius, vp.height, isSwiftShader ? 24 : 48),
     );
     const marbleMat = createCarraraMarbleVesselMaterial(registry, 0.04);
     const chaliceMesh = new THREE.Mesh(chaliceGeo, marbleMat);
@@ -549,7 +573,10 @@ export function buildVeritasChambersScene(
 
     // Brushed Bronze Rim Collar at Chalice Lip
     const rimGeo = registry.track(
-      normalizeWorldBoxUVs(new THREE.TorusGeometry(vp.radius * 0.96, 0.036, 14, 48), 0.55),
+      normalizeWorldBoxUVs(
+        new THREE.TorusGeometry(vp.radius * 0.96, 0.036, isSwiftShader ? 10 : 14, isSwiftShader ? 26 : 48),
+        0.55,
+      ),
     );
     rimGeo.rotateX(Math.PI / 2);
     const rimMesh = new THREE.Mesh(rimGeo, champagneGoldMat);
@@ -561,7 +588,7 @@ export function buildVeritasChambersScene(
     // Internal Bronze Standpipe Weir & Calibration Ring (exposed in Section Cutaway!)
     const weirH = vp.height * 0.62;
     const weirGeo = registry.track(
-      normalizeWorldBoxUVs(new THREE.CylinderGeometry(0.065, 0.085, weirH, 20), 0.55),
+      normalizeWorldBoxUVs(new THREE.CylinderGeometry(0.065, 0.085, weirH, isSwiftShader ? 12 : 20), 0.55),
     );
     const weirMesh = new THREE.Mesh(weirGeo, champagneGoldMat);
     weirMesh.position.set(vp.x, vp.terraceY + 0.06 + vp.height * 0.28 + weirH * 0.5, vp.z - 0.04);
@@ -572,7 +599,7 @@ export function buildVeritasChambersScene(
     const fluidMaxR = vp.radius * 0.78;
     const fluidGeo = registry.track(
       normalizeWorldBoxUVs(
-        new THREE.CylinderGeometry(fluidMaxR, fluidMaxR * 0.68, 1.0, 36, 3),
+        new THREE.CylinderGeometry(fluidMaxR, fluidMaxR * 0.68, 1.0, isSwiftShader ? 22 : 36, isSwiftShader ? 1 : 3),
         0.55,
       ),
     );
@@ -640,7 +667,10 @@ export function buildVeritasChambersScene(
     }
 
     const streamGeo = registry.track(
-      normalizeWorldBoxUVs(new THREE.TubeGeometry(streamCurve, 36, 0.068, 14, false), 0.55),
+      normalizeWorldBoxUVs(
+        new THREE.TubeGeometry(streamCurve, isSwiftShader ? 20 : 36, 0.068, isSwiftShader ? 8 : 14, false),
+        0.55,
+      ),
     );
     const streamMat = createLiquidGoldWaterfallMaterial(registry, 0.9);
     const streamMesh = new THREE.Mesh(streamGeo, streamMat);

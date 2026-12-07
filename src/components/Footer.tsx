@@ -1,6 +1,8 @@
 import type { Locale } from '../types/legal';
-import { VIETQR_ACCOUNT } from '../engines/retainer';
 import { BuildingIcon, LockIcon, VeritasCrestIcon } from './Icons';
+
+const HCMC_CHAMBERS_ADDRESS =
+  'Level 28, Deutsches Haus, 33 Le Duan, District 1, Ho Chi Minh City';
 
 interface FooterProps {
   locale: Locale;
@@ -48,7 +50,7 @@ export function Footer({ locale }: FooterProps) {
                 <div className="font-semibold text-[var(--ink-primary)]">
                   {locale === 'vi' ? 'Trụ Sở TP. Hồ Chí Minh' : 'Ho Chi Minh City Chambers'}
                 </div>
-                <div>{VIETQR_ACCOUNT.chambersAddress}</div>
+                <div>{HCMC_CHAMBERS_ADDRESS}</div>
               </li>
               <li>
                 <div className="font-semibold text-[var(--ink-primary)]">

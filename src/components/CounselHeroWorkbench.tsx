@@ -1,4 +1,14 @@
-import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  memo,
+  startTransition,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ConsultationRegistryEngine,
   type ConsultationBookOutcome,
@@ -88,27 +98,30 @@ function CounselHeroWorkbenchInner({
   useEffect(() => {
     setLocalExitM(exitProceedsM);
   }, [exitProceedsM]);
-  // Tab 2: Pure-LCS Clause Redline state
+  // Tab 2: Pure-LCS Clause Redline state (deferred to keep interactive INP <16ms)
   const [redlineClauseId, setRedlineClauseId] = useState<RedlineClauseId>('decree-13-cross-border');
   const [redlinePosture, setRedlinePosture] = useState<RedlinePosture>('client-protective');
   const [customClauseText, setCustomClauseText] = useState<string | null>(null);
+  const deferredRedlineClauseId = useDeferredValue(redlineClauseId);
+  const deferredRedlinePosture = useDeferredValue(redlinePosture);
+  const deferredCustomClauseText = useDeferredValue(customClauseText);
 
   const activeRedlineTmpl = useMemo(
-    () => getRedlineClauseById(redlineClauseId),
-    [redlineClauseId],
+    () => getRedlineClauseById(deferredRedlineClauseId),
+    [deferredRedlineClauseId],
   );
   const redlineResult = useMemo(
     () =>
       compareContractClause({
-        clauseId: redlineClauseId,
-        posture: redlinePosture,
+        clauseId: deferredRedlineClauseId,
+        posture: deferredRedlinePosture,
         baselineText: activeRedlineTmpl.postures['vendor-standard'],
-        proposedText: customClauseText ?? activeRedlineTmpl.postures[redlinePosture],
+        proposedText: deferredCustomClauseText ?? activeRedlineTmpl.postures[deferredRedlinePosture],
       }),
-    [redlineClauseId, redlinePosture, activeRedlineTmpl, customClauseText],
+    [deferredRedlineClauseId, deferredRedlinePosture, activeRedlineTmpl, deferredCustomClauseText],
   );
 
-  // Tab 3: Vietnam Decree 13/2023/ND-CP 100-Point Matrix state
+  // Tab 3: Vietnam Decree 13/2023/ND-CP 100-Point Matrix state (deferred for <16ms INP)
   const [pdpdSlaHours, setPdpdSlaHours] = useState<number>(48);
   const [pdpdStartDate, setPdpdStartDate] = useState<string>('2026-11-01');
   const [pdpdConsent, setPdpdConsent] = useState<boolean>(true);
@@ -118,33 +131,42 @@ function CounselHeroWorkbenchInner({
   const [pdpdEncryption, setPdpdEncryption] = useState<boolean>(true);
   const [pdpdDpo, setPdpdDpo] = useState<boolean>(true);
 
+  const deferredPdpdSlaHours = useDeferredValue(pdpdSlaHours);
+  const deferredPdpdStartDate = useDeferredValue(pdpdStartDate);
+  const deferredPdpdConsent = useDeferredValue(pdpdConsent);
+  const deferredPdpdDpia = useDeferredValue(pdpdDpia);
+  const deferredPdpdCrossBorder = useDeferredValue(pdpdCrossBorder);
+  const deferredPdpdTia = useDeferredValue(pdpdTia);
+  const deferredPdpdEncryption = useDeferredValue(pdpdEncryption);
+  const deferredPdpdDpo = useDeferredValue(pdpdDpo);
+
   const pdpdResult = useMemo(() => {
     const res = evaluatePdpdCompliance({
       organization_name: 'Saigon Sovereign Capital JSC',
       role: 'controller_and_processor',
       processes_sensitive_data: true,
       sensitive_data_categories: ['financial'],
-      cross_border_transfer: pdpdCrossBorder,
+      cross_border_transfer: deferredPdpdCrossBorder,
       destination_countries: ['Singapore'],
       data_subject_count: 180_000,
-      has_dpia_dossier: pdpdDpia,
-      has_tia_dossier: pdpdTia,
-      breach_notification_sla_hours: pdpdSlaHours,
-      has_dpo_appointed: pdpdDpo,
-      has_granular_consent: pdpdConsent,
-      has_encryption_at_rest: pdpdEncryption,
-      processing_start_date: pdpdStartDate,
+      has_dpia_dossier: deferredPdpdDpia,
+      has_tia_dossier: deferredPdpdTia,
+      breach_notification_sla_hours: deferredPdpdSlaHours,
+      has_dpo_appointed: deferredPdpdDpo,
+      has_granular_consent: deferredPdpdConsent,
+      has_encryption_at_rest: deferredPdpdEncryption,
+      processing_start_date: deferredPdpdStartDate,
     });
     return res;
   }, [
-    pdpdSlaHours,
-    pdpdStartDate,
-    pdpdConsent,
-    pdpdDpia,
-    pdpdCrossBorder,
-    pdpdTia,
-    pdpdEncryption,
-    pdpdDpo,
+    deferredPdpdSlaHours,
+    deferredPdpdStartDate,
+    deferredPdpdConsent,
+    deferredPdpdDpia,
+    deferredPdpdCrossBorder,
+    deferredPdpdTia,
+    deferredPdpdEncryption,
+    deferredPdpdDpo,
   ]);
 
   // Tab 4: Idempotent Conflict-Check & Counsel Booking state

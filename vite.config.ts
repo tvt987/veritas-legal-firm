@@ -14,7 +14,12 @@ export default defineConfig({
       resolveDependencies(_filename, deps) {
         return deps.filter(
           (dep) =>
+            !dep.includes('ProjectDocsDrawer') &&
             !dep.includes('workbench-deep') &&
+            !dep.includes('three-postprocessing') &&
+            !dep.includes('postprocessing') &&
+            !dep.includes('stage3d') &&
+            !dep.includes('vendor-three') &&
             !dep.includes('Contract') &&
             !dep.includes('CapTable') &&
             !dep.includes('Practice') &&
@@ -27,19 +32,40 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          // Rule 5: Normalize Windows backslashes to forward slashes first
+          // Normalize Windows backslashes to forward slashes first
           const norm = id.split('\\').join('/');
 
-          if (norm.includes('/node_modules/three/') || norm.includes('/src/stage3d/')) {
+          // Keep vite/preload-helper & tiny shared core modules in lightweight core chunk
+          // so Rollup never hoists them into heavy lazy chunks (workbench-deep / stage3d / vendor-three)
+          if (
+            norm.includes('vite/preload-helper') ||
+            norm.includes('preload-helper') ||
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/scheduler/') ||
+            norm.includes('/src/components/Icons') ||
+            norm.includes('/src/engines/fiveVesselWaterfallEngine') ||
+            norm.includes('/src/engines/studioRuntime') ||
+            norm.includes('/src/engines/conflictBookingEngine')
+          ) {
+            return 'vendor-react';
+          }
+
+          // Isolate lazy discrete-GPU-only postprocessing passes from core Three.js
+          if (norm.includes('/node_modules/three/examples/jsm/postprocessing/')) {
+            return 'three-postprocessing';
+          }
+
+          if (norm.includes('/node_modules/three/')) {
             return 'vendor-three';
           }
 
-          if (
-            norm.includes('/node_modules/react/') ||
-            norm.includes('/node_modules/react-dom/') ||
-            norm.includes('/node_modules/scheduler/')
-          ) {
-            return 'vendor-react';
+          if (norm.includes('/src/stage3d/')) {
+            return 'stage3d';
+          }
+
+          if (norm.includes('/src/components/ProjectDocsDrawer')) {
+            return 'ProjectDocsDrawer';
           }
 
           if (
